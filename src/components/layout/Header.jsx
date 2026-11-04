@@ -14,7 +14,8 @@ import {
   LogOut,
   Cloud,
   CloudOff,
-  LogIn
+  LogIn,
+  ShieldCheck
 } from 'lucide-react';
 import { useFinance } from '../../context/FinanceContext';
 import { useAuth } from '../../context/AuthContext';
@@ -249,9 +250,9 @@ const Header = () => {
               </span>
               <span className="user-chip-status">
                 {user ? (
-                  <><Cloud size={11} className="status-cloud" /> Cloud Synced</>
+                  <><ShieldCheck size={11} className="status-cloud" /> Encrypted Ledger</>
                 ) : (
-                  <><CloudOff size={11} /> Local Storage</>
+                  <><Sparkles size={11} /> Sandbox Session</>
                 )}
               </span>
             </div>
@@ -264,7 +265,7 @@ const Header = () => {
                   {user ? (user.displayName || user.email) : 'Zyra Finance'}
                 </p>
                 <p className="profile-sub">
-                  {user ? 'Cloud Firestore Sync Active' : 'Offline · Local Storage Only'}
+                  {user ? 'Private Ledger Active' : 'Sandbox Session · Simulated Ledger'}
                 </p>
               </div>
               <div className="profile-dropdown-divider"></div>
@@ -274,7 +275,7 @@ const Header = () => {
                   className="dropdown-menu-item signin-item" 
                   onClick={() => { setShowProfileDropdown(false); setShowAuthModal(true); }}
                 >
-                  <LogIn size={15} /> <span>Sign In / Register</span>
+                  <LogIn size={15} /> <span>Open Account / Sign In</span>
                 </button>
               )}
               

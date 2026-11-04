@@ -59,9 +59,13 @@ const Settings = () => {
     addToast('Preferences saved successfully!', 'success');
   };
 
-  const handleLoadDemo = () => {
-    loadDemoData();
-    addToast('Demo transactions loaded successfully!', 'success');
+  const handleLoadDemo = async () => {
+    try {
+      await loadDemoData();
+      addToast('Starter executive portfolio initialized!', 'success');
+    } catch {
+      addToast('Failed to load portfolio.', 'error');
+    }
   };
 
   const handleExportJSON = () => {
@@ -223,12 +227,12 @@ const Settings = () => {
           <div className="settings-form-body">
             <div className="data-action-row">
               <div className="action-meta">
-                <span className="action-title">Demo Portfolio</span>
-                <span className="action-desc">Load realistic transactions, debts, and categories</span>
+                <span className="action-title">Starter Portfolio</span>
+                <span className="action-desc">Populate ledger with realistic salary, investment dividends, and bill splits</span>
               </div>
               <Button variant="secondary" onClick={handleLoadDemo}>
                 <RefreshCw size={15} />
-                <span>Load Sample Data</span>
+                <span>Load Starter Portfolio</span>
               </Button>
             </div>
 

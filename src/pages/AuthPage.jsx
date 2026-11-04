@@ -151,7 +151,7 @@ const AuthPage = () => {
                 <Check size={14} />
               </div>
               <div>
-                <strong>Live Firestore Cloud Sync:</strong> Multi-device ledger synchronization with instant updates.
+                <strong>Unified Multi-Device Ledger:</strong> Real-time financial tracking seamlessly synced across your devices.
               </div>
             </div>
 
@@ -160,7 +160,7 @@ const AuthPage = () => {
                 <Check size={14} />
               </div>
               <div>
-                <strong>Smart Debt & Bill Splitting:</strong> Keep track of IOUs and receivables with ease.
+                <strong>Smart Debt & Bill Splitting:</strong> Keep track of shared tabs, IOUs, and receivables with ease.
               </div>
             </div>
 
@@ -169,14 +169,14 @@ const AuthPage = () => {
                 <Check size={14} />
               </div>
               <div>
-                <strong>Bank-Grade User Isolation:</strong> Hardened Firestore security rules protect your private data.
+                <strong>Institutional-Grade Privacy:</strong> Private data isolation ensures your finances stay strictly confidential.
               </div>
             </div>
           </div>
 
           <div className="panel-footer-security">
             <ShieldCheck size={16} color="#10b981" />
-            <span>Strict privacy. No data monetization. Encrypted with Google Firebase.</span>
+            <span>Strict privacy. No data monetization. Encrypted personal ledger.</span>
           </div>
         </div>
 
@@ -195,7 +195,7 @@ const AuthPage = () => {
                 {showForgot
                   ? 'Enter your email to receive recovery instructions.'
                   : mode === 'signup'
-                    ? 'Start tracking your finances with live cloud synchronization.'
+                    ? 'Initialize your private executive ledger in seconds.'
                     : 'Enter your credentials to access your personal ledger.'}
               </p>
             </div>
@@ -359,8 +359,8 @@ const AuthPage = () => {
             </form>
 
             <div className="auth-form-footer">
-              <span className="demo-guest-link" onClick={() => navigate('/dashboard?mode=demo')}>
-                Want to test first? <span className="text-primary-link">Explore Interactive Demo</span>
+              <span className="demo-guest-link" onClick={() => navigate('/dashboard')}>
+                Looking to explore first? <span className="text-primary-link">Launch Interactive Sandbox</span>
               </span>
             </div>
           </div>
@@ -371,3 +371,4 @@ const AuthPage = () => {
 };
 
 export default AuthPage;
+

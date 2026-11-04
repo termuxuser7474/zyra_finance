@@ -84,11 +84,11 @@ const Sidebar = () => {
       <div className="sidebar-footer">
         <div className="storage-status-card">
           <div className="storage-status-icon">
-            {user ? <Cloud size={16} /> : <ShieldCheck size={16} />}
+            <ShieldCheck size={16} />
           </div>
           <div className="storage-status-text">
-            <span className="storage-title">{user ? 'Cloud Synced' : 'Local Storage'}</span>
-            <span className="storage-sub">{user ? user.email : 'Offline Mode'}</span>
+            <span className="storage-title">{user ? 'Encrypted Ledger' : 'Sandbox Session'}</span>
+            <span className="storage-sub">{user ? (user.displayName || user.email) : 'Explore Freely'}</span>
           </div>
         </div>
       </div>

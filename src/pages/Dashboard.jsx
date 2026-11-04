@@ -5,6 +5,7 @@ import Button from '../components/ui/Button';
 import TransactionForm from '../components/Transactions/TransactionForm';
 import { useFinance } from '../context/FinanceContext';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDate } from '../utils/helpers';
 import { CategoryIcon } from '../utils/categoryIcons';
 import { exportToCSV } from '../utils/exportUtils';
@@ -39,6 +40,17 @@ const Dashboard = () => {
     loadDemoData 
   } = useFinance();
   const { user } = useAuth();
+  const { addToast } = useToast();
+
+  const handleLoadStarterPortfolio = async () => {
+    try {
+      await loadDemoData();
+      addToast('Starter executive portfolio initialized! You can explore all charts and transactions.', 'success');
+    } catch (err) {
+      console.error(err);
+      addToast('Failed to initialize starter portfolio.', 'error');
+    }
+  };
 
   const [settleModalOpen, setSettleModalOpen] = useState(false);
   const [selectedDebt, setSelectedDebt] = useState(null);
@@ -173,20 +185,32 @@ const Dashboard = () => {
         <div className="onboarding-hero-card">
           <div className="onboarding-badge">
             <Sparkles size={14} />
-            <span>Private Cloud Ledger Activated</span>
+            <span>Executive Workspace Initialized</span>
           </div>
           <h2 className="onboarding-title">
-            Welcome to Zyra Finance{user?.displayName ? `, ${user.displayName}` : ''}!
+            Welcome to Zyra{user?.displayName ? `, ${user.displayName}` : ''}!
           </h2>
           <p className="onboarding-subtitle">
-            Your private account is ready to track. Get started with your finances in seconds:
+            Your private financial ledger is ready. Choose how you'd like to get started:
           </p>
 
           <div className="onboarding-steps-grid">
-            <div className="onboarding-step-card" onClick={() => handleOpenAddModal('Credit')}>
+            <div className="onboarding-step-card primary-highlight" onClick={handleLoadStarterPortfolio}>
               <div className="step-num-badge">1</div>
               <div className="step-info">
-                <h4>Record Starting Balance or Salary</h4>
+                <h4>Initialize Starter Portfolio</h4>
+                <p>Instantly populate with sample salary, investment dividends, and bill splits to experience all charts.</p>
+              </div>
+              <button type="button" className="step-action-btn primary">
+                <RefreshCw size={14} />
+                <span>Load Starter Portfolio</span>
+              </button>
+            </div>
+
+            <div className="onboarding-step-card" onClick={() => handleOpenAddModal('Credit')}>
+              <div className="step-num-badge">2</div>
+              <div className="step-info">
+                <h4>Record Balance or Salary</h4>
                 <p>Deposit your current bank balance or monthly salary.</p>
               </div>
               <button type="button" className="step-action-btn success">
@@ -196,26 +220,14 @@ const Dashboard = () => {
             </div>
 
             <div className="onboarding-step-card" onClick={() => handleOpenAddModal('Debit')}>
-              <div className="step-num-badge">2</div>
-              <div className="step-info">
-                <h4>Log Daily Expenses & Bills</h4>
-                <p>Track food, shopping, utilities, or lend money to friends.</p>
-              </div>
-              <button type="button" className="step-action-btn primary">
-                <Plus size={14} />
-                <span>Add Expense</span>
-              </button>
-            </div>
-
-            <div className="onboarding-step-card" onClick={loadDemoData}>
               <div className="step-num-badge">3</div>
               <div className="step-info">
-                <h4>Test Drive with Sample Data</h4>
-                <p>Explore full visual analytics (clearable anytime in Settings).</p>
+                <h4>Log Daily Expenses</h4>
+                <p>Track food, travel, dining, or split expenses with colleagues.</p>
               </div>
               <button type="button" className="step-action-btn outline">
-                <RefreshCw size={14} />
-                <span>Load Sample Data</span>
+                <Plus size={14} />
+                <span>Add Expense</span>
               </button>
             </div>
           </div>

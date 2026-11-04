@@ -53,7 +53,7 @@ const AuthModal = ({ isOpen, onClose }) => {
     setLoading(true);
     try {
       await loginWithGoogle();
-      addToast('Signed in with Google! Your data is now synced to Cloud Firestore.', 'success');
+      addToast('Signed in with Google! Welcome to your private ledger.', 'success');
       handleClose();
     } catch (err) {
       console.error(err);
@@ -100,7 +100,7 @@ const AuthModal = ({ isOpen, onClose }) => {
       setLoading(true);
       try {
         await signupWithEmail(email, password, displayName);
-        addToast('Account created successfully! Cloud sync activated.', 'success');
+        addToast('Account created successfully! Welcome to Zyra.', 'success');
         handleClose();
       } catch (err) {
         setErrorMsg(err.message || 'Registration failed.');
@@ -111,7 +111,7 @@ const AuthModal = ({ isOpen, onClose }) => {
       setLoading(true);
       try {
         await loginWithEmail(email, password);
-        addToast('Welcome back! Cloud sync active.', 'success');
+        addToast('Welcome back to Zyra!', 'success');
         handleClose();
       } catch (err) {
         setErrorMsg(err.message || 'Login failed. Check your email and password.');
@@ -127,7 +127,7 @@ const AuthModal = ({ isOpen, onClose }) => {
       onClose={handleClose}
       title={
         mode === 'signup' 
-          ? 'Create Zyra Cloud Account' 
+          ? 'Create Your Private Ledger' 
           : mode === 'forgot' 
             ? 'Reset Account Password' 
             : 'Sign In to Zyra Finance'
@@ -139,7 +139,7 @@ const AuthModal = ({ isOpen, onClose }) => {
           <div className="auth-notice-banner">
             <Info size={18} className="notice-icon" />
             <div className="notice-text">
-              <strong>Offline Mode Active:</strong> Firebase credentials are not yet configured in environment variables. Sign in will connect once <code>VITE_FIREBASE_*</code> values are set.
+              <strong>Simulated Workspace:</strong> Connect Firebase credentials in environment to enable live cloud authentication.
             </div>
           </div>
         )}
@@ -303,7 +303,7 @@ const AuthModal = ({ isOpen, onClose }) => {
 
         <div className="auth-footer-privacy">
           <ShieldCheck size={14} />
-          <span>Encrypted with Google Firebase Security Rules & isolated per user.</span>
+          <span>Encrypted personal ledger with isolated data privacy.</span>
         </div>
       </div>
     </Modal>

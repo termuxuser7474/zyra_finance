@@ -1,6 +1,6 @@
 import { getDemoTransactions } from '../utils/dummyData';
 import { db } from './firebase';
-import { collection, doc, setDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
+import { collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch } from 'firebase/firestore';
 import { sortByRecent } from '../utils/helpers';
 
 const STORAGE_KEY = 'finance_manager_transactions_v2';
@@ -100,6 +100,34 @@ export const storageService = {
       await deleteDoc(docRef);
     } catch (err) {
       console.error("Error deleting from Firestore:", err);
+    }
+  },
+
+  bulkSaveFirestoreTransactions: async (userId, transactions) => {
+    if (!db || !userId || !transactions?.length) return;
+    try {
+      const batch = writeBatch(db);
+      transactions.forEach(tx => {
+        const docRef = doc(db, 'users', userId, 'transactions', tx.id);
+        batch.set(docRef, tx);
+      });
+      await batch.commit();
+    } catch (err) {
+      console.error("Error bulk saving to Firestore:", err);
+    }
+  },
+
+  bulkDeleteFirestoreTransactions: async (userId, transactionIds) => {
+    if (!db || !userId || !transactionIds?.length) return;
+    try {
+      const batch = writeBatch(db);
+      transactionIds.forEach(id => {
+        const docRef = doc(db, 'users', userId, 'transactions', id);
+        batch.delete(docRef);
+      });
+      await batch.commit();
+    } catch (err) {
+      console.error("Error bulk deleting from Firestore:", err);
     }
   },
 

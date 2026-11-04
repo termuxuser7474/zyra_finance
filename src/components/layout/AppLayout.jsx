@@ -1,37 +1,44 @@
 import React, { Suspense } from 'react';
-import { Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { Outlet, useNavigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import { useAuth } from '../../context/AuthContext';
-import { Sparkles, ArrowRight } from 'lucide-react';
+import { ArrowRight, ShieldCheck } from 'lucide-react';
 import './Layout.css';
 
 const AppLayout = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-  const isDemo = !user && location.search.includes('mode=demo');
 
   return (
     <div className="app-container">
       <Sidebar />
       <main className="main-content">
-        {isDemo && (
-          <div className="demo-mode-top-banner">
-            <div className="demo-banner-inner">
-              <div className="demo-banner-text">
-                <Sparkles size={14} className="banner-sparkle" />
-                <span>
-                  <strong>Preview Mode:</strong> You are test-driving Zyra with local mock data.
+        {!user && (
+          <div className="trial-mode-top-banner">
+            <div className="trial-banner-inner">
+              <div className="trial-banner-left">
+                <span className="trial-badge">
+                  <span className="trial-pulse-dot"></span>
+                  Interactive Sandbox
+                </span>
+                <span className="trial-description">
+                  Simulated Portfolio & Visual Analytics · Free Trial Session
                 </span>
               </div>
-              <button 
-                className="btn-demo-signup"
-                onClick={() => navigate('/register')}
-              >
-                <span>Save Real Data to Cloud</span>
-                <ArrowRight size={13} />
-              </button>
+              <div className="trial-banner-actions">
+                <span className="trial-security-hint">
+                  <ShieldCheck size={13} color="#10b981" />
+                  <span>No credit card required</span>
+                </span>
+                <button 
+                  className="btn-trial-action primary"
+                  onClick={() => navigate('/register')}
+                >
+                  <span>Open Free Private Ledger</span>
+                  <ArrowRight size={13} />
+                </button>
+              </div>
             </div>
           </div>
         )}

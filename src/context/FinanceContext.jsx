@@ -175,15 +175,23 @@ export const FinanceProvider = ({ children }) => {
     });
   }, [user]);
 
-  const loadDemoData = useCallback(() => {
+  const loadDemoData = useCallback(async () => {
     const demo = storageService.resetWithDemoData();
-    setTransactions(sortByRecent(demo));
-  }, []);
+    const sorted = sortByRecent(demo);
+    if (user) {
+      await storageService.bulkSaveFirestoreTransactions(user.uid, sorted);
+    }
+    setTransactions(sorted);
+    return sorted;
+  }, [user]);
 
-  const clearAllData = useCallback(() => {
+  const clearAllData = useCallback(async () => {
+    if (user && transactions.length > 0) {
+      await storageService.bulkDeleteFirestoreTransactions(user.uid, transactions.map(t => t.id));
+    }
     storageService.clearAllData();
     setTransactions([]);
-  }, []);
+  }, [user, transactions]);
 
   const importData = useCallback((importedTransactions) => {
     const sorted = sortByRecent(importedTransactions);

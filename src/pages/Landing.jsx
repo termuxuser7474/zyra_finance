@@ -86,31 +86,31 @@ const Landing = () => {
           </h1>
 
           <p className="hero-subheadline">
-            Take complete control of personal cash flow, split bills with friends, manage category budgets, and sync across your devices in real-time with Google Cloud Firestore.
+            Take complete control of personal cash flow, split bills with friends, manage category budgets, and synchronize across all your devices in real-time.
           </p>
 
           <div className="hero-cta-group">
             <button className="btn-hero-primary" onClick={handleGetStarted}>
-              <span>Start Free with Cloud Sync</span>
+              <span>Start Free Trial</span>
               <ArrowRight size={18} />
             </button>
             <button className="btn-hero-secondary" onClick={handleExploreDemo}>
-              <span>Explore Live Demo</span>
+              <span>Launch Interactive Sandbox</span>
             </button>
           </div>
 
           <div className="hero-trust-badges">
             <div className="trust-item">
               <CheckCircle2 size={15} color="#10b981" />
-              <span>Free & Open Access</span>
+              <span>Full Access Trial</span>
             </div>
             <div className="trust-item">
               <CheckCircle2 size={15} color="#10b981" />
-              <span>Real-Time Cloud Firestore Sync</span>
+              <span>Instant Cross-Device Sync</span>
             </div>
             <div className="trust-item">
               <CheckCircle2 size={15} color="#10b981" />
-              <span>Isolated User Privacy</span>
+              <span>Institutional-Grade Privacy</span>
             </div>
           </div>
         </div>
@@ -125,7 +125,7 @@ const Landing = () => {
                 <span className="dot green"></span>
               </div>
               <span className="mockup-title">Zyra Dashboard · Real-Time Ledger</span>
-              <span className="live-status-pill">● Live Sync</span>
+              <span className="live-status-pill">● Live Activity</span>
             </div>
 
             <div className="mockup-kpi-row">
@@ -192,9 +192,9 @@ const Landing = () => {
             <div className="feature-icon-box primary">
               <Cloud size={24} />
             </div>
-            <h3>Multi-Device Cloud Sync</h3>
+            <h3>Unified Multi-Device Ledger</h3>
             <p>
-              Your transactions and category budgets are synchronized in real-time using Google Cloud Firestore. Add an expense on your phone and see it instantly on your desktop.
+              Your transactions and category budgets synchronize seamlessly in real time across mobile and desktop. Log an expense on the go and review detailed analytics anywhere.
             </p>
           </div>
 
@@ -227,15 +227,15 @@ const Landing = () => {
             <ShieldCheck size={36} color="#10b981" />
           </div>
           <div className="security-text-col">
-            <h3>Enterprise Privacy & Isolated Cloud Security</h3>
+            <h3>Enterprise Privacy & Isolated Financial Security</h3>
             <p>
-              Every user’s financial ledger is strictly isolated by authenticated UID through production Cloud Firestore Security Rules. No third-party ad networks, no data selling, and zero invasive trackers.
+              Every user’s financial ledger is strictly isolated by authenticated UID through production security rules. No third-party ad networks, no data monetization, and zero trackers.
             </p>
           </div>
           <div className="security-badge-col">
             <div className="sec-tag">
               <Lock size={14} />
-              <span>256-bit Firestore Rules</span>
+              <span>Isolated Vault</span>
             </div>
           </div>
         </div>
@@ -245,9 +245,9 @@ const Landing = () => {
       <section className="landing-cta-banner">
         <div className="cta-banner-content">
           <h2>Ready to take command of your finances?</h2>
-          <p>Join Zyra Finance today. Free forever with secure cloud synchronization.</p>
+          <p>Join Zyra Finance today. Command your capital with total precision.</p>
           <button className="btn-hero-primary" onClick={handleGetStarted}>
-            <span>Create Your Free Account</span>
+            <span>Start Your Free Trial</span>
             <ArrowRight size={18} />
           </button>
         </div>
@@ -261,7 +261,7 @@ const Landing = () => {
             <p className="brand-sub">Modern Personal Wealth & Expense Platform</p>
           </div>
           <div className="footer-copy">
-            © {new Date().getFullYear()} Zyra Finance. Built with React, Vite & Firebase.
+            © {new Date().getFullYear()} Zyra Finance. Enterprise-Grade Personal Wealth Architecture.
           </div>
         </div>
       </footer>
@@ -270,3 +270,4 @@ const Landing = () => {
 };
 
 export default Landing;
+
