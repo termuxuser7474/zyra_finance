@@ -1,7 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
-  Zap, 
   ArrowRight, 
   ShieldCheck, 
   Cloud, 
@@ -16,6 +15,7 @@ import {
   Lock
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { BrandLogoMark } from '../components/ui/BrandLogo';
 import './Landing.css';
 
 const Landing = () => {
@@ -40,9 +40,7 @@ const Landing = () => {
       <nav className="landing-navbar">
         <div className="landing-nav-inner">
           <div className="landing-logo" onClick={() => navigate('/')}>
-            <div className="landing-logo-badge">
-              <Zap size={20} />
-            </div>
+            <BrandLogoMark size={34} />
             <span className="landing-logo-text">Zyra<span className="logo-accent">.</span></span>
           </div>
 
@@ -257,7 +255,10 @@ const Landing = () => {
       <footer className="landing-footer">
         <div className="footer-inner">
           <div className="footer-brand">
-            <span className="brand-title">Zyra Finance</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+              <BrandLogoMark size={28} />
+              <span className="brand-title">Zyra Finance</span>
+            </div>
             <p className="brand-sub">Modern Personal Wealth & Expense Platform</p>
           </div>
           <div className="footer-copy">

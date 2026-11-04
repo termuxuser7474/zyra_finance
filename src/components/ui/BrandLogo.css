@@ -1,0 +1,51 @@
+.brand-identity-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.brand-logo-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: #070a12;
+  border: 1px solid rgba(0, 102, 255, 0.35);
+  box-shadow: 0 3px 12px rgba(0, 102, 255, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  padding: 4px;
+  flex-shrink: 0;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.brand-logo-mark:hover {
+  border-color: rgba(0, 102, 255, 0.65);
+  box-shadow: 0 5px 18px rgba(0, 102, 255, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transform: translateY(-1px);
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.brand-logo-wordmark {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+}
+
+.brand-logo-accent {
+  color: #0066FF;
+}
+
+.brand-logo-vector {
+  display: block;
+}

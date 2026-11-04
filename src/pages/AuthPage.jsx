@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { 
-  Zap, 
   ArrowRight, 
   ShieldCheck, 
   AlertCircle, 
@@ -14,6 +13,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Button from '../components/ui/Button';
+import { BrandLogoMark } from '../components/ui/BrandLogo';
 import './AuthPage.css';
 
 const formatAuthError = (err) => {
@@ -154,9 +154,7 @@ const AuthPage = () => {
             </Link>
 
             <div className="panel-logo-row">
-              <div className="landing-logo-badge">
-                <Zap size={22} />
-              </div>
+              <BrandLogoMark size={38} />
               <span className="panel-brand-title">Zyra Finance</span>
             </div>
 

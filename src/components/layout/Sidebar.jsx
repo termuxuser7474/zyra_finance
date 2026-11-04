@@ -5,13 +5,11 @@ import {
   ReceiptText, 
   BarChart3, 
   Settings as SettingsIcon,
-  ShieldCheck,
-  Zap,
-  Cloud,
-  CloudOff
+  ShieldCheck
 } from 'lucide-react';
 import { useFinance } from '../../context/FinanceContext';
 import { useAuth } from '../../context/AuthContext';
+import { BrandLogoMark } from '../ui/BrandLogo';
 import './Sidebar.css';
 
 const Sidebar = () => {
@@ -33,12 +31,10 @@ const Sidebar = () => {
   return (
     <aside className="sidebar">
       <div className="sidebar-logo">
-        <div className="logo-badge">
-          <Zap size={20} className="logo-icon-svg" />
-        </div>
+        <BrandLogoMark size={36} />
         <div className="logo-text-group">
           <h2>Zyra</h2>
-          <span className="logo-pill">PRO</span>
+          <span className="logo-pill">FINANCE</span>
         </div>
       </div>
 
