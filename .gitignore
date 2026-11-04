@@ -1,0 +1,42 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+firebase-debug.log*
+firestore-debug.log*
+
+# Diagnostic and build reports
+*.txt
+eslint_report.json
+fixNames.*
+parse_eslint.*
+print_error.*
+
+# Dependencies
+node_modules/
+dist/
+dist-ssr/
+
+# Environment files and credentials (CRITICAL FOR SECURITY)
+.env
+.env.*
+!.env.example
+*.local
+*serviceAccount*.json
+*credentials*.json
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

@@ -1,0 +1,104 @@
+.analytics-container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.summary-cards-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--spacing-md);
+}
+
+.summary-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+}
+
+.summary-icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.summary-icon-box.success { background: var(--success-subtle); color: var(--success); }
+.summary-icon-box.danger { background: var(--danger-subtle); color: var(--danger); }
+.summary-icon-box.primary { background: var(--primary-subtle); color: var(--primary); }
+.summary-icon-box.warning { background: var(--warning-subtle); color: var(--warning); }
+
+.summary-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.summary-label {
+  margin: 0;
+  font-size: 0.775rem;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.summary-val {
+  margin: 2px 0 0 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.analytics-grid {
+  display: grid;
+  gap: var(--spacing-md);
+}
+
+.top-row {
+  grid-template-columns: 1fr 1fr;
+}
+
+@media (max-width: 900px) {
+  .top-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.chart-wrapper {
+  display: flex;
+  flex-direction: column;
+}
+
+.chart-header-padded {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.chart-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.chart-sub {
+  margin: 2px 0 0 0;
+  font-size: 0.725rem;
+  color: var(--text-secondary);
+}
+
+.chart-inner {
+  width: 100%;
+  position: relative;
+}
+
+/* Recharts overrides for dark theme */
+[data-theme='dark'] .recharts-cartesian-grid-horizontal line {
+  stroke: rgba(255, 255, 255, 0.06);
+}
+
+[data-theme='dark'] .recharts-text {
+  fill: var(--text-secondary);
+}

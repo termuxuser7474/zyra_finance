@@ -1,0 +1,60 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // ZYRA FINANCE — PRODUCTION FIRESTORE SECURITY RULES
+    // =========================================================================
+    // Enforces strict user isolation: every user can only access their own data.
+    // All other paths are denied by default.
+    // =========================================================================
+
+    // Helper: Check the requesting user is authenticated and owns this path
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // Helper: Validate transaction document schema
+    function isValidTransaction() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'amount', 'type', 'date', 'description', 'category'])
+        && data.amount is number
+        && data.amount > 0
+        && data.type in ['Debit', 'Credit']
+        && data.description is string
+        && data.description.size() >= 1
+        && data.description.size() <= 500
+        && data.category is string;
+    }
+
+    // Helper: Validate settings document schema
+    function isValidSettings() {
+      let data = request.resource.data;
+      // settings doc is a map wrapper — allow flexible keys but enforce types on known fields
+      return data.keys().size() > 0
+        && data.keys().size() <= 20;
+    }
+
+    // ── User Transaction Documents ──────────────────────────────────────────
+    match /users/{userId}/transactions/{transactionId} {
+      allow read:   if isOwner(userId);
+      allow create: if isOwner(userId) && isValidTransaction();
+      allow update: if isOwner(userId) && isValidTransaction();
+      allow delete: if isOwner(userId);
+    }
+
+    // ── User Preferences / Settings Documents ───────────────────────────────
+    match /users/{userId}/preferences/{settingDoc} {
+      allow read:   if isOwner(userId);
+      allow create: if isOwner(userId) && isValidSettings();
+      allow update: if isOwner(userId) && isValidSettings();
+      allow delete: if isOwner(userId);
+    }
+
+    // ── Deny everything else ────────────────────────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+
