@@ -1,16 +1,65 @@
 import React, { Suspense, lazy, useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
-import Sidebar from './components/layout/Sidebar';
-import Header from './components/layout/Header';
+import AppLayout from './components/layout/AppLayout';
 import { FinanceProvider } from './context/FinanceContext';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { useToast } from './context/ToastContext';
 import './components/ui/Skeleton.css';
 
+const Landing = lazy(() => import('./pages/Landing'));
+const AuthPage = lazy(() => import('./pages/AuthPage'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Transactions = lazy(() => import('./pages/Transactions'));
 const Analytics = lazy(() => import('./pages/Analytics'));
 const Settings = lazy(() => import('./pages/Settings'));
+
+const MainRoutes = () => {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="page-loader" style={{ height: '100vh' }}>
+        <div className="spinner"></div>
+      </div>
+    );
+  }
+
+  return (
+    <Suspense fallback={<div className="page-loader"><div className="spinner"></div></div>}>
+      <Routes>
+        {/* Public Landing & Marketing */}
+        <Route 
+          path="/" 
+          element={user ? <Navigate to="/dashboard" replace /> : <Landing />} 
+        />
+
+        {/* Dedicated Auth Portal */}
+        <Route 
+          path="/login" 
+          element={user ? <Navigate to="/dashboard" replace /> : <AuthPage />} 
+        />
+        <Route 
+          path="/register" 
+          element={user ? <Navigate to="/dashboard" replace /> : <AuthPage />} 
+        />
+
+        {/* Core App Shell (Dashboard, Ledger, Analytics, Preferences) */}
+        <Route element={<AppLayout />}>
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/transactions" element={<Transactions />} />
+          <Route path="/analytics" element={<Analytics />} />
+          <Route path="/settings" element={<Settings />} />
+        </Route>
+
+        {/* Wildcard Fallback */}
+        <Route 
+          path="*" 
+          element={<Navigate to={user ? "/dashboard" : "/"} replace />} 
+        />
+      </Routes>
+    </Suspense>
+  );
+};
 
 function App() {
   const { addToast } = useToast();
@@ -38,24 +87,7 @@ function App() {
   return (
     <AuthProvider>
       <FinanceProvider>
-      <div className="app-container">
-        <Sidebar />
-        <main className="main-content">
-          <Header />
-          <div className="page-content">
-            <Suspense fallback={<div className="page-loader"><div className="spinner"></div></div>}>
-              <Routes>
-                <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                <Route path="/dashboard" element={<Dashboard />} />
-                <Route path="/transactions" element={<Transactions />} />
-                <Route path="/analytics" element={<Analytics />} />
-                <Route path="/settings" element={<Settings />} />
-                <Route path="*" element={<Navigate to="/dashboard" replace />} />
-              </Routes>
-            </Suspense>
-          </div>
-        </main>
-      </div>
+        <MainRoutes />
       </FinanceProvider>
     </AuthProvider>
   );

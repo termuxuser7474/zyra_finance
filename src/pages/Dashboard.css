@@ -4,6 +4,149 @@
   gap: var(--spacing-lg);
 }
 
+/* Onboarding Hero Card for New Users */
+.onboarding-hero-card {
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.08) 0%, rgba(139, 92, 246, 0.05) 100%);
+  border: 1px solid rgba(79, 70, 229, 0.2);
+  border-radius: var(--radius-xl);
+  padding: 1.75rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  box-shadow: 0 4px 20px -2px rgba(79, 70, 229, 0.08);
+}
+
+.onboarding-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--primary-subtle);
+  color: var(--primary);
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  font-size: 0.775rem;
+  font-weight: 700;
+  width: fit-content;
+}
+
+.onboarding-title {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+
+.onboarding-subtitle {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  margin: -0.5rem 0 0.5rem 0;
+  line-height: 1.5;
+}
+
+.onboarding-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+}
+
+.onboarding-step-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.onboarding-step-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--primary);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.step-num-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--primary-subtle);
+  color: var(--primary);
+  font-size: 0.8rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.step-info h4 {
+  font-size: 0.9rem;
+  font-weight: 700;
+  margin: 0 0 4px 0;
+  color: var(--text-primary);
+}
+
+.step-info p {
+  font-size: 0.775rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  margin: 0;
+}
+
+.step-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  margin-top: auto;
+  width: fit-content;
+  transition: all 0.15s ease;
+}
+
+.step-action-btn.success {
+  background: rgba(16, 185, 129, 0.12);
+  color: #10b981;
+}
+
+.step-action-btn.success:hover {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.step-action-btn.primary {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+}
+
+.step-action-btn.primary:hover {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.step-action-btn.outline {
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+}
+
+.step-action-btn.outline:hover {
+  background: var(--border-color);
+  color: var(--text-primary);
+}
+
+@media (max-width: 800px) {
+  .onboarding-steps-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Quick Actions Bar */
 .quick-actions-bar {
   display: flex;

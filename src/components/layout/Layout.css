@@ -1,0 +1,54 @@
+.demo-mode-top-banner {
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.12) 0%, rgba(139, 92, 246, 0.12) 100%);
+  border-bottom: 1px solid rgba(79, 70, 229, 0.2);
+  padding: 8px 1.5rem;
+  z-index: 60;
+}
+
+.demo-banner-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.8rem;
+}
+
+.demo-banner-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+}
+
+.banner-sparkle {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.btn-demo-signup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  color: #ffffff;
+  border: none;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn-demo-signup:hover {
+  background: var(--primary-hover);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 640px) {
+  .demo-banner-inner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

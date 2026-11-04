@@ -4,6 +4,7 @@ import Modal from '../components/ui/Modal';
 import Button from '../components/ui/Button';
 import TransactionForm from '../components/Transactions/TransactionForm';
 import { useFinance } from '../context/FinanceContext';
+import { useAuth } from '../context/AuthContext';
 import { formatCurrency, formatDate } from '../utils/helpers';
 import { CategoryIcon } from '../utils/categoryIcons';
 import { exportToCSV } from '../utils/exportUtils';
@@ -19,7 +20,9 @@ import {
   Download,
   Users,
   CheckCircle2,
-  CalendarDays
+  CalendarDays,
+  Sparkles,
+  RefreshCw
 } from 'lucide-react';
 import './Dashboard.css';
 
@@ -32,8 +35,10 @@ const Dashboard = () => {
     loading, 
     settings, 
     addTransaction,
-    settleDebtTransaction 
+    settleDebtTransaction,
+    loadDemoData 
   } = useFinance();
+  const { user } = useAuth();
 
   const [settleModalOpen, setSettleModalOpen] = useState(false);
   const [selectedDebt, setSelectedDebt] = useState(null);
@@ -163,6 +168,60 @@ const Dashboard = () => {
 
   return (
     <div className="dashboard-container animation-fade-in">
+      {/* First-Time Welcome & Onboarding Card */}
+      {transactions.length === 0 && (
+        <div className="onboarding-hero-card">
+          <div className="onboarding-badge">
+            <Sparkles size={14} />
+            <span>Private Cloud Ledger Activated</span>
+          </div>
+          <h2 className="onboarding-title">
+            Welcome to Zyra Finance{user?.displayName ? `, ${user.displayName}` : ''}!
+          </h2>
+          <p className="onboarding-subtitle">
+            Your private account is ready to track. Get started with your finances in seconds:
+          </p>
+
+          <div className="onboarding-steps-grid">
+            <div className="onboarding-step-card" onClick={() => handleOpenAddModal('Credit')}>
+              <div className="step-num-badge">1</div>
+              <div className="step-info">
+                <h4>Record Starting Balance or Salary</h4>
+                <p>Deposit your current bank balance or monthly salary.</p>
+              </div>
+              <button type="button" className="step-action-btn success">
+                <Plus size={14} />
+                <span>Add Income</span>
+              </button>
+            </div>
+
+            <div className="onboarding-step-card" onClick={() => handleOpenAddModal('Debit')}>
+              <div className="step-num-badge">2</div>
+              <div className="step-info">
+                <h4>Log Daily Expenses & Bills</h4>
+                <p>Track food, shopping, utilities, or lend money to friends.</p>
+              </div>
+              <button type="button" className="step-action-btn primary">
+                <Plus size={14} />
+                <span>Add Expense</span>
+              </button>
+            </div>
+
+            <div className="onboarding-step-card" onClick={loadDemoData}>
+              <div className="step-num-badge">3</div>
+              <div className="step-info">
+                <h4>Test Drive with Sample Data</h4>
+                <p>Explore full visual analytics (clearable anytime in Settings).</p>
+              </div>
+              <button type="button" className="step-action-btn outline">
+                <RefreshCw size={14} />
+                <span>Load Sample Data</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Quick Action Toolbar */}
       <div className="quick-actions-bar">
         <div className="actions-left">
