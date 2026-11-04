@@ -16,6 +16,29 @@ import { useToast } from '../context/ToastContext';
 import Button from '../components/ui/Button';
 import './AuthPage.css';
 
+const formatAuthError = (err) => {
+  const code = err?.code || '';
+  const msg = err?.message || '';
+
+  if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+    const domain = window.location.hostname || 'your deployment domain';
+    return `Domain unauthorized (${domain}): Add '${domain}' to Firebase Console → Authentication → Settings → Authorized domains.`;
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'This email address is already registered. Please sign in instead.';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Invalid email or password. Please check your credentials.';
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Sign-in cancelled. The Google authentication popup was closed.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Google Sign-In is not enabled yet in Firebase Console → Authentication → Sign-in method.';
+  }
+  return msg.replace('Firebase: Error ', '').replace(/\(auth\/[^)]+\)\.?/, '').trim() || 'Authentication failed. Please try again.';
+};
+
 const AuthPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -55,7 +78,7 @@ const AuthPage = () => {
       navigate('/dashboard');
     } catch (err) {
       console.error(err);
-      setErrorMsg(err.message || 'Google sign-in failed. Please verify credentials.');
+      setErrorMsg(formatAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -77,7 +100,7 @@ const AuthPage = () => {
         setResetSent(true);
         addToast('Password reset link sent to your email.', 'info');
       } catch (err) {
-        setErrorMsg(err.message || 'Failed to send password reset email.');
+        setErrorMsg(formatAuthError(err));
       } finally {
         setLoading(false);
       }
@@ -101,7 +124,7 @@ const AuthPage = () => {
         addToast('Account created successfully! Welcome to Zyra.', 'success');
         navigate('/dashboard');
       } catch (err) {
-        setErrorMsg(err.message || 'Registration failed. Email might already be registered.');
+        setErrorMsg(formatAuthError(err));
       } finally {
         setLoading(false);
       }
@@ -112,7 +135,7 @@ const AuthPage = () => {
         addToast('Welcome back to Zyra!', 'success');
         navigate('/dashboard');
       } catch (err) {
-        setErrorMsg(err.message || 'Invalid email or password.');
+        setErrorMsg(formatAuthError(err));
       } finally {
         setLoading(false);
       }

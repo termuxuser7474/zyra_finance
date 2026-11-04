@@ -15,6 +15,29 @@ import {
 } from 'lucide-react';
 import './AuthModal.css';
 
+const formatAuthError = (err) => {
+  const code = err?.code || '';
+  const msg = err?.message || '';
+
+  if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+    const domain = window.location.hostname || 'your deployment domain';
+    return `Domain unauthorized (${domain}): Add '${domain}' to Firebase Console → Authentication → Settings → Authorized domains.`;
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'This email address is already registered. Please sign in instead.';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Invalid email or password. Please check your credentials.';
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Sign-in cancelled. The Google authentication popup was closed.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Google Sign-In is not enabled yet in Firebase Console → Authentication → Sign-in method.';
+  }
+  return msg.replace('Firebase: Error ', '').replace(/\(auth\/[^)]+\)\.?/, '').trim() || 'Authentication failed. Please try again.';
+};
+
 const AuthModal = ({ isOpen, onClose }) => {
   const { 
     loginWithGoogle, 
@@ -57,7 +80,7 @@ const AuthModal = ({ isOpen, onClose }) => {
       handleClose();
     } catch (err) {
       console.error(err);
-      setErrorMsg(err.message || 'Google sign-in failed. Please try again.');
+      setErrorMsg(formatAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -79,7 +102,7 @@ const AuthModal = ({ isOpen, onClose }) => {
         setResetSent(true);
         addToast('Password reset link sent to your email.', 'info');
       } catch (err) {
-        setErrorMsg(err.message || 'Failed to send password reset email.');
+        setErrorMsg(formatAuthError(err));
       } finally {
         setLoading(false);
       }
@@ -103,7 +126,7 @@ const AuthModal = ({ isOpen, onClose }) => {
         addToast('Account created successfully! Welcome to Zyra.', 'success');
         handleClose();
       } catch (err) {
-        setErrorMsg(err.message || 'Registration failed.');
+        setErrorMsg(formatAuthError(err));
       } finally {
         setLoading(false);
       }
@@ -114,7 +137,7 @@ const AuthModal = ({ isOpen, onClose }) => {
         addToast('Welcome back to Zyra!', 'success');
         handleClose();
       } catch (err) {
-        setErrorMsg(err.message || 'Login failed. Check your email and password.');
+        setErrorMsg(formatAuthError(err));
       } finally {
         setLoading(false);
       }
