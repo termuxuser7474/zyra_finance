@@ -137,6 +137,8 @@ export const computeCashFlowSummary = (transactions = []) => {
 export const computeAccountBalances = (accounts = [], transactions = []) => {
   const balancesMinor = {};
   const stats = {};
+  let unassignedNetMinor = 0;
+  let unassignedCount = 0;
 
   accounts.forEach((acc) => {
     balancesMinor[acc.id] = toMinor(acc.openingBalance);
@@ -170,6 +172,9 @@ export const computeAccountBalances = (accounts = [], transactions = []) => {
         balancesMinor[srcId] -= minor;
         stats[srcId].outflowMinor += minor;
         stats[srcId].txCount += 1;
+      } else {
+        unassignedNetMinor -= minor;
+        unassignedCount += 1;
       }
       return;
     }
@@ -181,6 +186,9 @@ export const computeAccountBalances = (accounts = [], transactions = []) => {
         balancesMinor[srcId] -= minor;
         stats[srcId].outflowMinor += minor;
         stats[srcId].txCount += 1;
+      } else {
+        unassignedNetMinor -= minor;
+        unassignedCount += 1;
       }
       return;
     }
@@ -190,6 +198,9 @@ export const computeAccountBalances = (accounts = [], transactions = []) => {
         balancesMinor[dstId] += minor;
         stats[dstId].inflowMinor += minor;
         stats[dstId].txCount += 1;
+      } else {
+        unassignedNetMinor += minor;
+        unassignedCount += 1;
       }
       return;
     }
@@ -197,10 +208,15 @@ export const computeAccountBalances = (accounts = [], transactions = []) => {
     // 4. Gift Card Purchase (funding gift card from bank/cash)
     if (info.isGiftCardPurchase) {
       const srcId = tx.fromAccountId || tx.accountId;
-      if (srcId && srcId in balancesMinor && info.paymentInstrument !== 'credit_card') {
-        balancesMinor[srcId] -= minor;
-        stats[srcId].outflowMinor += minor;
-        stats[srcId].txCount += 1;
+      if (info.paymentInstrument !== 'credit_card') {
+        if (srcId && srcId in balancesMinor) {
+          balancesMinor[srcId] -= minor;
+          stats[srcId].outflowMinor += minor;
+          stats[srcId].txCount += 1;
+        } else {
+          unassignedNetMinor -= minor;
+          unassignedCount += 1;
+        }
       }
       return;
     }
@@ -210,9 +226,18 @@ export const computeAccountBalances = (accounts = [], transactions = []) => {
       return;
     }
 
-    // 6. Standard Income / Expense mapped to an account
+    // 6. Standard Income / Expense mapped to an account (or legacy unassigned bucket)
     const accId = tx.accountId || (tx.paymentMode === 'Cash' ? DEFAULT_CASH_ACCOUNT_ID : null);
-    if (!accId || !(accId in balancesMinor)) return;
+    if (!accId || !(accId in balancesMinor)) {
+      if (info.isIncome) {
+        unassignedNetMinor += minor;
+        unassignedCount += 1;
+      } else if (info.isExpense) {
+        unassignedNetMinor -= minor;
+        unassignedCount += 1;
+      }
+      return;
+    }
 
     if (info.isIncome) {
       balancesMinor[accId] += minor;
@@ -248,7 +273,9 @@ export const computeAccountBalances = (accounts = [], transactions = []) => {
     bankAccounts,
     cashAccounts,
     totalBankBalance,
-    totalCashBalance
+    totalCashBalance,
+    unassignedBalance: fromMinor(unassignedNetMinor),
+    unassignedCount
   };
 };
 
@@ -615,6 +642,7 @@ export const computePendingReceivables = (transactions = []) => {
 export const computeNetWorth = ({
   totalBankBalance = 0,
   totalCashBalance = 0,
+  unassignedBalance = 0,
   totalGiftCardBalance = 0,
   totalInvestmentValue = 0,
   totalReceivable = 0,
@@ -624,6 +652,7 @@ export const computeNetWorth = ({
   const totalAssetsMinor =
     toMinor(totalBankBalance) +
     toMinor(totalCashBalance) +
+    toMinor(unassignedBalance) +
     toMinor(totalGiftCardBalance) +
     toMinor(totalInvestmentValue) +
     toMinor(totalReceivable);

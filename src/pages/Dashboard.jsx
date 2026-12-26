@@ -330,7 +330,7 @@ const Dashboard = () => {
               Manage <ArrowRight size={12} />
             </button>
           </div>
-          {accountSummary.accounts.length === 0 ? (
+          {accountSummary.accounts.length === 0 && accountSummary.unassignedCount === 0 ? (
             <p style={{ fontSize: '0.83rem', color: 'var(--text-secondary)', margin: 0 }}>
               No accounts added yet. <span style={{ color: 'var(--primary)', cursor: 'pointer', fontWeight: 600 }} onClick={() => navigate('/accounts')}>Add a bank account or cash wallet →</span>
             </p>
@@ -345,6 +345,24 @@ const Dashboard = () => {
                   <strong>{formatCurrency(acc.currentBalance, currSymbol, { mode: 'always' })}</strong>
                 </div>
               ))}
+              {accountSummary.unassignedCount > 0 && (
+                <div
+                  className="entity-meta-row"
+                  style={{ padding: '8px 10px', borderRadius: '8px', background: 'var(--warning-subtle)', border: '1px dashed rgba(245, 158, 11, 0.35)', cursor: 'pointer' }}
+                  onClick={() => navigate('/transactions')}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: '#F59E0B' }} />
+                    <span>
+                      <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Unassigned / Legacy Ledger</span>
+                      <span style={{ display: 'block', fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+                        {accountSummary.unassignedCount} transaction(s) not yet linked to a bank account
+                      </span>
+                    </span>
+                  </span>
+                  <strong>{formatCurrency(accountSummary.unassignedBalance, currSymbol, { mode: 'always' })}</strong>
+                </div>
+              )}
             </div>
           )}
         </Card>

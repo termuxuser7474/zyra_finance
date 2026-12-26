@@ -687,6 +687,7 @@ export const FinanceProvider = ({ children }) => {
   const netWorthSummary = useMemo(() => computeNetWorth({
     totalBankBalance: accountSummary.totalBankBalance,
     totalCashBalance: accountSummary.totalCashBalance,
+    unassignedBalance: accountSummary.unassignedBalance,
     totalGiftCardBalance: giftCardSummary.totalAvailable,
     totalInvestmentValue: portfolioSummary.totalCurrentValue,
     totalReceivable: receivablesSummary.totalReceivable,
@@ -718,7 +719,11 @@ export const FinanceProvider = ({ children }) => {
 
   const getBalance = useCallback(() => {
     if (accountSummary.accounts.length > 0) {
-      return safeAdd(accountSummary.totalBankBalance, accountSummary.totalCashBalance);
+      return safeAdd(
+        accountSummary.totalBankBalance,
+        accountSummary.totalCashBalance,
+        accountSummary.unassignedBalance
+      );
     }
     return cashFlowSummary.net;
   }, [accountSummary, cashFlowSummary]);
