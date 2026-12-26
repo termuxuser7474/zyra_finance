@@ -60,9 +60,7 @@ export const BrandLogo = ({ size = 34, withText = true, className = '' }) => {
         />
       </div>
       {withText && (
-        <span className="brand-logo-wordmark">
-          Zyra<span className="brand-logo-accent">.</span>
-        </span>
+        <span className="brand-logo-wordmark">Zyra</span>
       )}
     </div>
   );

@@ -28,16 +28,18 @@
   max-width: 1200px;
   margin: 0 auto;
   padding: 0.875rem 1.5rem;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
+  gap: 1rem;
 }
 
 .landing-logo {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 10px;
   cursor: pointer;
+  justify-self: start;
 }
 
 .landing-logo-badge {
@@ -56,6 +58,7 @@
   font-size: 1.35rem;
   font-weight: 800;
   letter-spacing: -0.03em;
+  line-height: 1;
   color: var(--text-primary);
 }
 
@@ -66,12 +69,14 @@
 .landing-nav-links {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 2rem;
 }
 
 .nav-item {
   font-size: 0.875rem;
   font-weight: 500;
+  line-height: 1;
   color: var(--text-secondary);
   transition: color 0.15s ease;
   text-decoration: none;
@@ -84,6 +89,7 @@
 .landing-nav-actions {
   display: flex;
   align-items: center;
+  justify-self: end;
   gap: 0.75rem;
 }
 
@@ -610,6 +616,10 @@
 }
 
 @media (max-width: 640px) {
+  .landing-nav-inner {
+    display: flex;
+    justify-content: space-between;
+  }
   .landing-nav-links {
     display: none;
   }

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Card from '../components/ui/Card';
 import Modal from '../components/ui/Modal';
 import Button from '../components/ui/Button';
@@ -7,181 +8,139 @@ import { useFinance } from '../context/FinanceContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDate } from '../utils/helpers';
+import { classifyTransaction, getTransactionSourceLabel } from '../utils/financeEngine';
 import { CategoryIcon } from '../utils/categoryIcons';
 import { exportToCSV } from '../utils/exportUtils';
-import { 
-  ArrowUpRight, 
-  ArrowDownRight, 
-  Wallet, 
-  Target, 
-  Globe, 
-  Store, 
-  Plus, 
-  TrendingUp, 
+import {
+  Wallet,
+  Landmark,
+  CreditCard,
+  TrendingUp,
+  Gift,
+  BellRing,
+  Plus,
   Download,
   Users,
   CheckCircle2,
-  CalendarDays,
   Sparkles,
-  RefreshCw
+  RefreshCw,
+  ArrowRight,
+  AlertTriangle,
+  Clock,
+  Scale,
+  Target
 } from 'lucide-react';
 import './Dashboard.css';
 
 const Dashboard = () => {
-  const { 
-    transactions, 
-    getBalance, 
-    getIncomeExpense, 
-    getMonthlyDebits, 
-    loading, 
-    settings, 
+  const navigate = useNavigate();
+  const {
+    transactions,
+    accounts,
+    creditCards,
+    giftCards,
+    paymentApps,
+    accountSummary,
+    creditCardSummary,
+    bnplSummary,
+    giftCardSummary,
+    portfolioSummary,
+    receivablesSummary,
+    netWorthSummary,
+    reminderStats,
+    getMonthlyDebits,
+    loading,
+    settings,
     addTransaction,
     settleDebtTransaction,
-    loadDemoData 
+    loadDemoData
   } = useFinance();
   const { user } = useAuth();
   const { addToast } = useToast();
 
+  const [settleModalOpen, setSettleModalOpen] = useState(false);
+  const [selectedDebt, setSelectedDebt] = useState(null);
+  const [settleData, setSettleData] = useState({
+    paymentMode: 'UPI',
+    transactionNature: 'Online',
+    accountId: ''
+  });
+
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [addModalType, setAddModalType] = useState('Debit');
+
+  const currSymbol = settings?.currency || '₹';
+  const monthlyDebits = getMonthlyDebits();
+  const budget = Number(settings?.monthlyBudget) || 0;
+  const budgetUsedPct = budget > 0 ? Math.min((monthlyDebits / budget) * 100, 100).toFixed(1) : 0;
+  const isBudgetExceeded = budget > 0 && monthlyDebits > budget;
+  const isBudgetWarning = budget > 0 && Number(budgetUsedPct) >= 80 && !isBudgetExceeded;
+
+  const totalDebt = creditCardSummary.totalOutstanding + bnplSummary.outstandingBnpl;
+  const recentTransactions = useMemo(() => transactions.slice(0, 6), [transactions]);
+  const upcomingReminders = useMemo(
+    () => reminderStats.items.filter((r) => r.urgency !== 'completed').slice(0, 4),
+    [reminderStats]
+  );
+
+  const sourceCtx = useMemo(
+    () => ({ accounts, creditCards, giftCards, paymentApps }),
+    [accounts, creditCards, giftCards, paymentApps]
+  );
+
   const handleLoadStarterPortfolio = async () => {
     try {
       await loadDemoData();
-      addToast('Starter executive portfolio initialized! You can explore all charts and transactions.', 'success');
+      addToast('Starter portfolio initialized across accounts, cards, reminders & investments!', 'success');
     } catch (err) {
       console.error(err);
       addToast('Failed to initialize starter portfolio.', 'error');
     }
   };
 
-  const [settleModalOpen, setSettleModalOpen] = useState(false);
-  const [selectedDebt, setSelectedDebt] = useState(null);
-  const [settleData, setSettleData] = useState({ paymentMode: 'UPI', transactionNature: 'Online' });
-
-  // Quick Add Transaction Modal
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [addModalType, setAddModalType] = useState('Debit');
-
-  const currSymbol = settings?.currency || '₹';
-  const balance = getBalance();
-  const { income, expense } = getIncomeExpense();
-  const monthlyDebits = getMonthlyDebits();
-  const budget = settings?.monthlyBudget || 0;
-
-  const budgetUsedPct = budget > 0 ? Math.min((monthlyDebits / budget) * 100, 100).toFixed(1) : 0;
-  const isBudgetExceeded = budget > 0 && monthlyDebits > budget;
-  const isBudgetWarning = budget > 0 && budgetUsedPct >= 80 && !isBudgetExceeded;
-
-  const now = new Date();
-  const currentDay = now.getDate();
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const daysRemaining = daysInMonth - currentDay;
-  const dailyAvg = currentDay > 0 ? (monthlyDebits / currentDay).toFixed(0) : 0;
-  const projectedTotal = Number(dailyAvg) * daysInMonth;
-
-  // Recent transactions
-  const recentTransactions = useMemo(() => transactions.slice(0, 6), [transactions]);
-
-  // Online vs Offline activity calculations
-  const { onlineStats, offlineStats, onlinePct, offlinePct } = useMemo(() => {
-    let onInc = 0, onExp = 0, offInc = 0, offExp = 0;
-
-    transactions.forEach(tx => {
-      const amt = Number(tx.amount) || 0;
-      if (tx.transactionNature === 'Online') {
-        if (tx.type === 'Credit') onInc += amt;
-        else onExp += amt;
-      } else if (tx.transactionNature === 'Offline') {
-        if (tx.type === 'Credit') offInc += amt;
-        else offExp += amt;
-      } else if (tx.transactionNature === 'Mixed' && tx.mixedSplit) {
-        const onAmt = Number(tx.mixedSplit.online) || 0;
-        const offAmt = Number(tx.mixedSplit.offline) || 0;
-        if (tx.type === 'Credit') { onInc += onAmt; offInc += offAmt; }
-        else { onExp += onAmt; offExp += offAmt; }
-      }
-    });
-
-    const totalExp = onExp + offExp;
-    const onPct = totalExp > 0 ? Math.round((onExp / totalExp) * 100) : 50;
-    const offPct = totalExp > 0 ? 100 - onPct : 50;
-
-    return {
-      onlineStats: { income: onInc, expense: onExp, balance: onInc - onExp },
-      offlineStats: { income: offInc, expense: offExp, balance: offInc - offExp },
-      onlinePct: onPct,
-      offlinePct: offPct
-    };
-  }, [transactions]);
-
-  // Pending Debts (Owed to the user)
-  const pendingDebts = useMemo(() => {
-    const list = [];
-    transactions.forEach(tx => {
-      if (tx.type === 'Debit' && tx.split?.enabled && Array.isArray(tx.split.owes)) {
-        tx.split.owes.forEach((owe, index) => {
-          if (!owe.settled && Number(owe.amount) > 0) {
-            list.push({
-              id: `${tx.id}-${index}`,
-              transactionId: tx.id,
-              transactionNumber: tx.transactionNumber,
-              oweIndex: index,
-              name: owe.name,
-              amount: Number(owe.amount),
-              date: tx.date,
-              description: tx.description
-            });
-          }
-        });
-      }
-    });
-    return list;
-  }, [transactions]);
-
-  const totalPendingDebt = useMemo(() => {
-    return pendingDebts.reduce((sum, d) => sum + d.amount, 0);
-  }, [pendingDebts]);
-
   const handleOpenAddModal = (type = 'Debit') => {
     setAddModalType(type);
     setIsAddModalOpen(true);
   };
 
-  const handleSaveTransaction = (payload) => {
-    addTransaction(payload);
+  const handleSaveTransaction = async (payload) => {
+    await addTransaction(payload);
     setIsAddModalOpen(false);
+    addToast('Transaction recorded!', 'success');
   };
 
-  const handleSettleDebtClick = (debt) => {
-    setSelectedDebt(debt);
-    setSettleModalOpen(true);
-  };
-
-  const confirmSettleDebt = () => {
+  const confirmSettleDebt = async () => {
     if (!selectedDebt) return;
-    settleDebtTransaction({
+    await settleDebtTransaction({
       ...selectedDebt,
       customPaymentMode: settleData.paymentMode,
-      customTransactionNature: settleData.transactionNature
+      customTransactionNature: settleData.transactionNature,
+      customAccountId: settleData.accountId
     });
     setSettleModalOpen(false);
     setSelectedDebt(null);
+    addToast('Split receivable marked settled!', 'success');
   };
 
   if (loading) {
     return (
       <div className="dashboard-container animation-fade-in">
-        <div className="stats-grid">
-          <Card className="stat-card"><div className="skeleton-block" style={{ height: '70px', width: '100%' }}></div></Card>
-          <Card className="stat-card"><div className="skeleton-block" style={{ height: '70px', width: '100%' }}></div></Card>
-          <Card className="stat-card"><div className="skeleton-block" style={{ height: '70px', width: '100%' }}></div></Card>
+        <div className="module-kpi-grid">
+          <div className="skeleton-block" style={{ height: '90px' }}></div>
+          <div className="skeleton-block" style={{ height: '90px' }}></div>
+          <div className="skeleton-block" style={{ height: '90px' }}></div>
+          <div className="skeleton-block" style={{ height: '90px' }}></div>
         </div>
       </div>
     );
   }
 
+  const isEmptyAccount = transactions.length === 0 && accounts.length === 0 && creditCards.length === 0;
+
   return (
-    <div className="dashboard-container animation-fade-in">
-      {/* First-Time Welcome & Onboarding Card */}
-      {transactions.length === 0 && (
+    <div className="module-page animation-fade-in">
+      {/* First-Time Onboarding Card */}
+      {isEmptyAccount && (
         <div className="onboarding-hero-card">
           <div className="onboarding-badge">
             <Sparkles size={14} />
@@ -191,7 +150,7 @@ const Dashboard = () => {
             Welcome to Zyra{user?.displayName ? `, ${user.displayName}` : ''}!
           </h2>
           <p className="onboarding-subtitle">
-            Your private financial ledger is ready. Choose how you'd like to get started:
+            Your private financial ecosystem is ready. Start from scratch or load a starter portfolio:
           </p>
 
           <div className="onboarding-steps-grid">
@@ -199,7 +158,7 @@ const Dashboard = () => {
               <div className="step-num-badge">1</div>
               <div className="step-info">
                 <h4>Initialize Starter Portfolio</h4>
-                <p>Instantly populate with sample salary, investment dividends, and bill splits to experience all charts.</p>
+                <p>Explore bank accounts, UPI links, credit cards, gift cards, reminders &amp; sample ledger.</p>
               </div>
               <button type="button" className="step-action-btn primary">
                 <RefreshCw size={14} />
@@ -207,27 +166,27 @@ const Dashboard = () => {
               </button>
             </div>
 
-            <div className="onboarding-step-card" onClick={() => handleOpenAddModal('Credit')}>
+            <div className="onboarding-step-card" onClick={() => navigate('/accounts')}>
               <div className="step-num-badge">2</div>
               <div className="step-info">
-                <h4>Record Balance or Salary</h4>
-                <p>Deposit your current bank balance or monthly salary.</p>
+                <h4>Add Your Bank &amp; Cash Accounts</h4>
+                <p>Set opening balances so every expense and transfer updates net worth automatically.</p>
               </div>
               <button type="button" className="step-action-btn success">
-                <Plus size={14} />
-                <span>Add Income</span>
+                <Landmark size={14} />
+                <span>Setup Accounts</span>
               </button>
             </div>
 
             <div className="onboarding-step-card" onClick={() => handleOpenAddModal('Debit')}>
               <div className="step-num-badge">3</div>
               <div className="step-info">
-                <h4>Log Daily Expenses</h4>
-                <p>Track food, travel, dining, or split expenses with colleagues.</p>
+                <h4>Log Income or Expenses</h4>
+                <p>Record spending with exact decimals, split bills, credit cards, or gift cards.</p>
               </div>
               <button type="button" className="step-action-btn outline">
                 <Plus size={14} />
-                <span>Add Expense</span>
+                <span>Add Entry</span>
               </button>
             </div>
           </div>
@@ -235,352 +194,335 @@ const Dashboard = () => {
       )}
 
       {/* Quick Action Toolbar */}
-      <div className="quick-actions-bar">
-        <div className="actions-left">
-          <button 
-            className="quick-action-btn primary"
-            onClick={() => handleOpenAddModal('Debit')}
-          >
-            <Plus size={16} />
-            <span>Add Expense</span>
-          </button>
-          <button 
-            className="quick-action-btn success"
-            onClick={() => handleOpenAddModal('Credit')}
-          >
-            <Plus size={16} />
-            <span>Add Income</span>
-          </button>
+      <div className="module-toolbar">
+        <div className="module-toolbar-actions">
+          <Button onClick={() => handleOpenAddModal('Debit')}>
+            <Plus size={15} /> Add Expense
+          </Button>
+          <Button variant="secondary" onClick={() => handleOpenAddModal('Credit')}>
+            <Plus size={15} /> Add Income
+          </Button>
+          <Button variant="secondary" onClick={() => navigate('/accounts')}>
+            <Landmark size={15} /> Accounts
+          </Button>
         </div>
-        <div className="actions-right">
-          {pendingDebts.length > 0 && (
-            <div className="pending-badge-banner">
-              <Users size={15} />
-              <span>{pendingDebts.length} to collect ({formatCurrency(totalPendingDebt, currSymbol)})</span>
+
+        <div className="module-toolbar-actions">
+          {receivablesSummary.list.length > 0 && (
+            <span className="status-pill warning">
+              <Users size={13} /> {receivablesSummary.list.length} receivable ({formatCurrency(receivablesSummary.totalReceivable, currSymbol)})
+            </span>
+          )}
+          <Button variant="secondary" onClick={() => exportToCSV(transactions, sourceCtx)}>
+            <Download size={15} /> CSV
+          </Button>
+        </div>
+      </div>
+
+      {/* Primary Net Worth & Balance KPIs */}
+      <div className="module-kpi-grid">
+        <div className="module-kpi-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/analytics')}>
+          <div className="kpi-icon-box primary"><Scale size={22} /></div>
+          <div className="kpi-meta">
+            <span className="kpi-label">Total Net Worth</span>
+            <span className={`kpi-value ${netWorthSummary.netWorth < 0 ? 'text-danger' : 'text-primary'}`}>
+              {formatCurrency(netWorthSummary.netWorth, currSymbol)}
+            </span>
+            <span className="kpi-sub">
+              Assets {formatCurrency(netWorthSummary.totalAssets, currSymbol)} − Debt {formatCurrency(netWorthSummary.totalLiabilities, currSymbol)}
+            </span>
+          </div>
+        </div>
+
+        <div className="module-kpi-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/accounts')}>
+          <div className="kpi-icon-box info"><Landmark size={22} /></div>
+          <div className="kpi-meta">
+            <span className="kpi-label">Bank Balances</span>
+            <span className="kpi-value">{formatCurrency(accountSummary.totalBankBalance, currSymbol)}</span>
+            <span className="kpi-sub">{accountSummary.bankAccounts.length} bank account(s)</span>
+          </div>
+        </div>
+
+        <div className="module-kpi-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/accounts')}>
+          <div className="kpi-icon-box success"><Wallet size={22} /></div>
+          <div className="kpi-meta">
+            <span className="kpi-label">Available Cash</span>
+            <span className="kpi-value text-success">{formatCurrency(accountSummary.totalCashBalance, currSymbol)}</span>
+            <span className="kpi-sub">Physical Cash Wallet</span>
+          </div>
+        </div>
+
+        <div className="module-kpi-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/credit-cards')}>
+          <div className="kpi-icon-box danger"><CreditCard size={22} /></div>
+          <div className="kpi-meta">
+            <span className="kpi-label">Outstanding Credit</span>
+            <span className="kpi-value text-danger">{formatCurrency(totalDebt, currSymbol)}</span>
+            <span className="kpi-sub">{creditCardSummary.overallUtilization}% card utilization</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Secondary Asset Strip (Investments, Gift Cards, Monthly Spend, Reminders) */}
+      <div className="module-kpi-grid">
+        <div className="module-kpi-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/investments')}>
+          <div className="kpi-icon-box info"><TrendingUp size={20} /></div>
+          <div className="kpi-meta">
+            <span className="kpi-label">Investments</span>
+            <span className="kpi-value">{formatCurrency(portfolioSummary.totalCurrentValue, currSymbol)}</span>
+            <span className="kpi-sub">
+              {portfolioSummary.holdingsWithPriceCount > 0
+                ? `${portfolioSummary.overallReturnPct >= 0 ? '+' : ''}${portfolioSummary.overallReturnPct}% return (manual)`
+                : 'Cost basis · update prices'}
+            </span>
+          </div>
+        </div>
+
+        <div className="module-kpi-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/gift-cards')}>
+          <div className="kpi-icon-box primary"><Gift size={20} /></div>
+          <div className="kpi-meta">
+            <span className="kpi-label">Gift Card Balance</span>
+            <span className="kpi-value">{formatCurrency(giftCardSummary.totalAvailable, currSymbol)}</span>
+            <span className="kpi-sub">
+              {giftCardSummary.expiringSoonCount > 0
+                ? `${giftCardSummary.expiringSoonCount} expiring soon`
+                : `${giftCardSummary.giftCards.length} registered card(s)`}
+            </span>
+          </div>
+        </div>
+
+        <div className="module-kpi-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/settings')}>
+          <div className={`kpi-icon-box ${isBudgetExceeded ? 'danger' : isBudgetWarning ? 'warning' : 'success'}`}>
+            <Target size={20} />
+          </div>
+          <div className="kpi-meta">
+            <span className="kpi-label">This Month Spend</span>
+            <span className="kpi-value">{formatCurrency(monthlyDebits, currSymbol)}</span>
+            <span className="kpi-sub">
+              {budget > 0 ? `${budgetUsedPct}% of ${formatCurrency(budget, currSymbol)} budget` : 'No monthly cap set'}
+            </span>
+          </div>
+        </div>
+
+        <div className="module-kpi-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/bills')}>
+          <div className={`kpi-icon-box ${reminderStats.overdue.length > 0 ? 'danger' : reminderStats.dueSoon.length > 0 ? 'warning' : 'success'}`}>
+            <BellRing size={20} />
+          </div>
+          <div className="kpi-meta">
+            <span className="kpi-label">Upcoming Dues</span>
+            <span className="kpi-value">{reminderStats.overdue.length + reminderStats.dueSoon.length}</span>
+            <span className="kpi-sub">
+              {reminderStats.overdue.length > 0 ? `${reminderStats.overdue.length} overdue` : 'Due within 7 days'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Main 2-Column Workspace */}
+      <div className="dashboard-content-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
+        {/* Account-Wise Balances */}
+        <Card className="dashboard-card">
+          <div className="entity-card-top" style={{ marginBottom: '0.75rem' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '0.98rem' }}>Account-Wise Balances</h3>
+              <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Live computed from your ledger</p>
+            </div>
+            <button type="button" className="module-tab" onClick={() => navigate('/accounts')}>
+              Manage <ArrowRight size={12} />
+            </button>
+          </div>
+          {accountSummary.accounts.length === 0 ? (
+            <p style={{ fontSize: '0.83rem', color: 'var(--text-secondary)', margin: 0 }}>
+              No accounts added yet. <span style={{ color: 'var(--primary)', cursor: 'pointer', fontWeight: 600 }} onClick={() => navigate('/accounts')}>Add a bank account or cash wallet →</span>
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {accountSummary.accounts.map((acc) => (
+                <div key={acc.id} className="entity-meta-row" style={{ padding: '8px 10px', borderRadius: '8px', background: 'var(--bg-glass)', border: '1px solid var(--border-subtle)' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: acc.color || '#4F46E5' }} />
+                    <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{acc.name}</span>
+                  </span>
+                  <strong>{formatCurrency(acc.currentBalance, currSymbol, { mode: 'always' })}</strong>
+                </div>
+              ))}
             </div>
           )}
-          <button 
-            className="quick-action-btn outline"
-            onClick={() => exportToCSV(transactions)}
-            title="Export CSV"
-          >
-            <Download size={15} />
-            <span>Export</span>
-          </button>
-        </div>
-      </div>
-
-      {/* KPI Hero Cards Grid */}
-      <div className="stats-grid">
-        <Card className="stat-card balance-card">
-          <div className="stat-card-header">
-            <div className="stat-icon-wrapper balance">
-              <Wallet size={20} />
-            </div>
-            <span className="stat-tag neutral">Net Liquidity</span>
-          </div>
-          <div className="stat-card-body">
-            <p className="stat-label">Total Balance</p>
-            <h2 className="stat-value">{formatCurrency(balance, currSymbol)}</h2>
-          </div>
-          <div className="stat-card-footer">
-            <span className={`stat-delta ${balance >= 0 ? 'positive' : 'negative'}`}>
-              <TrendingUp size={13} />
-              {balance >= 0 ? 'Healthy Reserve' : 'Deficit Alert'}
-            </span>
-          </div>
         </Card>
 
-        <Card className="stat-card income-card">
-          <div className="stat-card-header">
-            <div className="stat-icon-wrapper income">
-              <ArrowDownRight size={20} />
-            </div>
-            <span className="stat-tag success">Inflow</span>
-          </div>
-          <div className="stat-card-body">
-            <p className="stat-label">Total Income</p>
-            <h2 className="stat-value text-success">{formatCurrency(income, currSymbol)}</h2>
-          </div>
-          <div className="stat-card-footer">
-            <span className="stat-subtext">All historical credits</span>
-          </div>
-        </Card>
-
-        <Card className="stat-card expense-card">
-          <div className="stat-card-header">
-            <div className="stat-icon-wrapper expense">
-              <ArrowUpRight size={20} />
-            </div>
-            <span className="stat-tag danger">Outflow</span>
-          </div>
-          <div className="stat-card-body">
-            <p className="stat-label">Total Expenses</p>
-            <h2 className="stat-value text-danger">{formatCurrency(expense, currSymbol)}</h2>
-          </div>
-          <div className="stat-card-footer">
-            <span className="stat-subtext">
-              {income > 0 ? `${((expense / income) * 100).toFixed(0)}% of income spent` : 'Tracked expenses'}
-            </span>
-          </div>
-        </Card>
-
-        {/* Digital vs Physical Payment Ratio */}
-        <Card className="stat-card nature-card">
-          <div className="stat-card-header">
-            <div className="stat-icon-wrapper nature">
-              <Globe size={20} />
-            </div>
-            <span className="stat-tag info">Channels</span>
-          </div>
-          <div className="stat-card-body">
-            <p className="stat-label">Digital vs Cash Spending</p>
-            <div className="ratio-bar-wrapper">
-              <div className="ratio-bar-track">
-                <div className="ratio-fill online" style={{ width: `${onlinePct}%` }} title={`Online: ${onlinePct}%`}></div>
-                <div className="ratio-fill offline" style={{ width: `${offlinePct}%` }} title={`Offline: ${offlinePct}%`}></div>
-              </div>
-              <div className="ratio-legend">
-                <span className="legend-item"><span className="dot online"></span> Online ({onlinePct}%)</span>
-                <span className="legend-item"><span className="dot offline"></span> Cash/POS ({offlinePct}%)</span>
-              </div>
-            </div>
-          </div>
-          <div className="stat-card-footer">
-            <span className="stat-subtext">Online: {formatCurrency(onlineStats.expense, currSymbol)} • Offline: {formatCurrency(offlineStats.expense, currSymbol)}</span>
-          </div>
-        </Card>
-      </div>
-
-      {/* Monthly Budget Health Card */}
-      {budget > 0 && (
-        <Card className="budget-card-container">
-          <div className="budget-card-header">
-            <div className="budget-title-group">
-              <div className="budget-icon-circle">
-                <Target size={18} />
-              </div>
-              <div>
-                <h3 className="budget-title">Monthly Budget Pacing</h3>
-                <p className="budget-subtitle">
-                  {daysRemaining} day{daysRemaining !== 1 ? 's' : ''} remaining in current billing cycle
-                </p>
-              </div>
-            </div>
-            <span className={`budget-status-pill ${isBudgetExceeded ? 'danger' : isBudgetWarning ? 'warning' : 'safe'}`}>
-              {isBudgetExceeded ? 'Limit Exceeded' : isBudgetWarning ? 'Approaching Limit' : 'On Track'}
-            </span>
-          </div>
-
-          <div className="budget-stats-row">
-            <div className="budget-stat-item">
-              <span className="b-label">Spent This Month</span>
-              <span className="b-val">{formatCurrency(monthlyDebits, currSymbol)}</span>
-            </div>
-            <div className="budget-stat-item">
-              <span className="b-label">Monthly Limit</span>
-              <span className="b-val">{formatCurrency(budget, currSymbol)}</span>
-            </div>
-            <div className="budget-stat-item">
-              <span className="b-label">Remaining Safe</span>
-              <span className="b-val">{formatCurrency(Math.max(budget - monthlyDebits, 0), currSymbol)}</span>
-            </div>
-            <div className="budget-stat-item">
-              <span className="b-label">Daily Avg Burn</span>
-              <span className="b-val">{formatCurrency(dailyAvg, currSymbol)}/day</span>
-            </div>
-          </div>
-
-          <div className="budget-progress-track">
-            <div 
-              className={`budget-progress-fill ${isBudgetExceeded ? 'danger' : isBudgetWarning ? 'warning' : 'safe'}`}
-              style={{ width: `${budgetUsedPct}%` }}
-            ></div>
-          </div>
-
-          <div className="budget-footer-row">
-            <span className="budget-pct-text">{budgetUsedPct}% consumed</span>
-            <span className="budget-projected-text">
-              Projected month-end spend: <strong>{formatCurrency(projectedTotal.toFixed(0), currSymbol)}</strong>
-            </span>
-          </div>
-        </Card>
-      )}
-
-      {/* Main Content Split: Recent Transactions + Pending Splits */}
-      <div className="dashboard-content-grid">
-        {/* Recent Transactions Section */}
-        <Card className="dashboard-section-card" noPadding>
-          <div className="section-card-header">
+        {/* Upcoming Reminders & Credit Utilization */}
+        <Card className="dashboard-card">
+          <div className="entity-card-top" style={{ marginBottom: '0.75rem' }}>
             <div>
-              <h3>Recent Transactions</h3>
-              <p className="section-subtitle">Latest incoming and outgoing operations</p>
+              <h3 style={{ margin: 0, fontSize: '0.98rem' }}>Pending Reminders</h3>
+              <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Upcoming bills &amp; recurring payments</p>
             </div>
+            <button type="button" className="module-tab" onClick={() => navigate('/bills')}>
+              View All <ArrowRight size={12} />
+            </button>
           </div>
+          {upcomingReminders.length === 0 ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+              <CheckCircle2 size={18} color="var(--success)" /> All caught up — no pending reminders.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {upcomingReminders.map((rem) => (
+                <div key={rem.id} className="entity-meta-row" style={{ padding: '8px 10px', borderRadius: '8px', background: 'var(--bg-glass)', border: '1px solid var(--border-subtle)' }}>
+                  <div>
+                    <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.83rem' }}>{rem.title}</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Due {formatDate(rem.dueDate)}</div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(rem.amount, currSymbol)}</div>
+                    <span className={`status-pill ${rem.urgency === 'overdue' ? 'danger' : rem.urgency === 'due_soon' ? 'warning' : 'info'}`}>
+                      {rem.urgency === 'overdue' ? <AlertTriangle size={10} /> : <Clock size={10} />}
+                      {rem.urgency === 'overdue' ? 'Overdue' : rem.urgency === 'due_soon' ? 'Due Soon' : 'Upcoming'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
 
-          {recentTransactions.length > 0 ? (
-            <div className="dashboard-tx-list">
-              {recentTransactions.map(tx => (
-                <div key={tx.id} className="dashboard-tx-row">
-                  <div className="tx-left">
-                    <CategoryIcon category={tx.category} size={18} />
-                    <div className="tx-meta-info">
-                      <p className="tx-desc-title">{tx.description || tx.category}</p>
-                      <div className="tx-sub-badges">
-                        <span className="tx-category-badge">{tx.category}</span>
-                        <span className="tx-date-text">{formatDate(tx.date)}</span>
-                        {tx.paymentMode && (
-                          <span className="tx-mode-badge">{tx.paymentMode}</span>
-                        )}
+      {/* Bottom 2-Column: Recent Activity + Receivables */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
+        <Card className="dashboard-card">
+          <div className="entity-card-top" style={{ marginBottom: '0.75rem' }}>
+            <h3 style={{ margin: 0, fontSize: '0.98rem' }}>Recent Activity</h3>
+            <button type="button" className="module-tab" onClick={() => navigate('/transactions')}>
+              Full Ledger <ArrowRight size={12} />
+            </button>
+          </div>
+          {recentTransactions.length === 0 ? (
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: 0 }}>No transactions recorded yet.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {recentTransactions.map((tx) => {
+                const info = classifyTransaction(tx);
+                const isNeutral = info.isTransfer || info.isCreditPayment || info.isGiftCardPurchase;
+                const isCredit = info.isIncome || info.txKind === 'investment_sell';
+                return (
+                  <div key={tx.id} className="entity-meta-row" style={{ padding: '7px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                      <CategoryIcon category={tx.category} size={15} />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.83rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {tx.description}
+                        </div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                          {formatDate(tx.date)} · {getTransactionSourceLabel(tx, sourceCtx)}
+                        </div>
                       </div>
                     </div>
+                    <strong className={isNeutral ? 'text-muted' : isCredit ? 'text-success' : 'text-danger'}>
+                      {isNeutral ? '' : isCredit ? '+' : '-'}{formatCurrency(tx.amount, currSymbol)}
+                    </strong>
                   </div>
-
-                  <div className="tx-right">
-                    <span className={`tx-amt-display ${tx.type === 'Credit' ? 'positive' : 'negative'}`}>
-                      {tx.type === 'Credit' ? '+' : '-'}{formatCurrency(tx.amount, currSymbol)}
-                    </span>
-                    {tx.transactionNumber && (
-                      <span className="tx-ref-pill">{tx.transactionNumber}</span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="empty-dashboard-state">
-              <Wallet size={36} className="empty-icon" />
-              <h4>No Transactions Yet</h4>
-              <p>Add your first income or expense to populate your dashboard.</p>
-              <Button onClick={() => handleOpenAddModal('Debit')}>
-                <Plus size={16} /> Add First Transaction
-              </Button>
+                );
+              })}
             </div>
           )}
         </Card>
 
-        {/* To Receive (Splits & Lending) Section */}
-        <Card className="dashboard-section-card" noPadding>
-          <div className="section-card-header">
+        <Card className="dashboard-card">
+          <div className="entity-card-top" style={{ marginBottom: '0.75rem' }}>
             <div>
-              <h3>To Receive (Splits & Debts)</h3>
-              <p className="section-subtitle">Outstanding money owed to you</p>
+              <h3 style={{ margin: 0, fontSize: '0.98rem' }}>Pending Split Receivables</h3>
+              <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Money owed to you from group splits &amp; IOUs</p>
             </div>
-            {pendingDebts.length > 0 && (
-              <span className="pending-counter-pill">{pendingDebts.length} Due</span>
-            )}
           </div>
-
-          {pendingDebts.length > 0 ? (
-            <div className="dashboard-debts-list">
-              {pendingDebts.map(debt => (
-                <div key={debt.id} className="debt-item-card">
-                  <div className="debt-item-top">
-                    <div className="debt-avatar">
-                      {debt.name.charAt(0).toUpperCase()}
-                    </div>
-                    <div className="debt-details">
-                      <h4 className="debt-person-name">{debt.name}</h4>
-                      <p className="debt-context">For: {debt.description}</p>
-                      <span className="debt-date">Lent: {formatDate(debt.date)}</span>
-                    </div>
-                    <div className="debt-amount-col">
-                      <span className="debt-due-amount">{formatCurrency(debt.amount, currSymbol)}</span>
-                      <button 
-                        className="btn-mark-received"
-                        onClick={() => handleSettleDebtClick(debt)}
-                      >
-                        <CheckCircle2 size={13} />
-                        <span>Received</span>
-                      </button>
-                    </div>
+          {receivablesSummary.list.length === 0 ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+              <CheckCircle2 size={18} color="var(--success)" /> Everyone is settled up!
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {receivablesSummary.list.slice(0, 5).map((debt) => (
+                <div key={debt.id} className="entity-meta-row" style={{ padding: '8px 10px', borderRadius: '8px', background: 'var(--bg-glass)', border: '1px solid var(--border-subtle)' }}>
+                  <div>
+                    <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.83rem' }}>{debt.name}</div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{debt.description}</div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <strong>{formatCurrency(debt.amount, currSymbol)}</strong>
+                    <button
+                      type="button"
+                      className="status-pill success"
+                      style={{ border: 'none', cursor: 'pointer' }}
+                      onClick={() => {
+                        setSelectedDebt(debt);
+                        setSettleData({
+                          paymentMode: 'UPI',
+                          transactionNature: 'Online',
+                          accountId: accountSummary.bankAccounts[0]?.id || ''
+                        });
+                        setSettleModalOpen(true);
+                      }}
+                    >
+                      Settle
+                    </button>
                   </div>
                 </div>
               ))}
-            </div>
-          ) : (
-            <div className="empty-dashboard-state">
-              <CheckCircle2 size={36} color="var(--success)" className="empty-icon" />
-              <h4>All Settled Up</h4>
-              <p>You have no pending split expenses or outstanding debts to collect.</p>
             </div>
           )}
         </Card>
       </div>
 
-      {/* Settle Debt Modal */}
-      <Modal 
-        isOpen={settleModalOpen} 
-        onClose={() => setSettleModalOpen(false)} 
-        title="Mark Debt as Received"
-      >
-        {selectedDebt && (
-          <div className="settle-modal-content">
-            <div className="settle-summary-box">
-              <p className="settle-summary-text">
-                Receiving <strong>{formatCurrency(selectedDebt.amount, currSymbol)}</strong> from <strong>{selectedDebt.name}</strong> for:
-              </p>
-              <p className="settle-summary-desc">{selectedDebt.description}</p>
-            </div>
-
-            <div className="form-group" style={{ marginBottom: '14px' }}>
-              <label className="input-label">Payment Mode Received</label>
-              <select 
-                className="input-field" 
-                value={settleData.paymentMode}
-                onChange={(e) => {
-                  const mode = e.target.value;
-                  let nature = settleData.transactionNature;
-                  if (mode === 'Cash') nature = 'Offline';
-                  else if (['UPI', 'Card', 'Net Banking'].includes(mode)) nature = 'Online';
-                  setSettleData({ ...settleData, paymentMode: mode, transactionNature: nature });
-                }}
-              >
-                <option value="UPI">UPI (Google Pay, PhonePe, Paytm)</option>
-                <option value="Cash">Cash</option>
-                <option value="Card">Card</option>
-                <option value="Net Banking">Net Banking</option>
-              </select>
-            </div>
-
-            <div className="form-group" style={{ marginBottom: '20px' }}>
-              <label className="input-label">Transaction Nature</label>
-              <select 
-                className="input-field" 
-                value={settleData.transactionNature}
-                onChange={(e) => setSettleData({ ...settleData, transactionNature: e.target.value })}
-                disabled={settleData.paymentMode === 'Cash'}
-              >
-                <option value="Online">Online</option>
-                <option value="Offline">Offline</option>
-              </select>
-            </div>
-
-            <div className="settle-modal-actions">
-              <Button variant="secondary" onClick={() => setSettleModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button variant="primary" onClick={confirmSettleDebt}>
-                Confirm Payment Received
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      {/* Quick Add Transaction Modal */}
+      {/* Add Transaction Modal */}
       <Modal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
-        title={addModalType === 'Credit' ? "Add New Income" : "Add New Expense"}
+        title={addModalType === 'Credit' ? 'Add New Income' : 'Add Expense / Transfer'}
+        maxWidth="580px"
       >
         <TransactionForm
           key={`${addModalType}-${isAddModalOpen}`}
           initialData={{ type: addModalType }}
           onSave={handleSaveTransaction}
           onCancel={() => setIsAddModalOpen(false)}
-          onTypeChange={(newType) => setAddModalType(newType)}
+          onTypeChange={(t) => setAddModalType(t)}
         />
+      </Modal>
+
+      {/* Settle Debt Modal */}
+      <Modal isOpen={settleModalOpen} onClose={() => setSettleModalOpen(false)} title="Record Split Settlement">
+        <div className="module-form">
+          <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+            Confirm receiving <strong>{formatCurrency(selectedDebt?.amount || 0, currSymbol, { mode: 'always' })}</strong> from <strong>{selectedDebt?.name}</strong>?
+          </p>
+          <div className="module-form-grid">
+            <div className="module-form-field">
+              <label>Received Into Account</label>
+              <select
+                className="module-select"
+                value={settleData.accountId}
+                onChange={(e) => setSettleData((p) => ({ ...p, accountId: e.target.value }))}
+              >
+                <option value="">Unassigned</option>
+                {accountSummary.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </div>
+            <div className="module-form-field">
+              <label>Payment Mode</label>
+              <select
+                className="module-select"
+                value={settleData.paymentMode}
+                onChange={(e) => setSettleData((p) => ({ ...p, paymentMode: e.target.value, transactionNature: e.target.value === 'Cash' ? 'Offline' : 'Online' }))}
+              >
+                <option value="UPI">UPI</option>
+                <option value="Net Banking">Net Banking</option>
+                <option value="Cash">Cash</option>
+              </select>
+            </div>
+          </div>
+          <div className="module-form-actions">
+            <Button variant="secondary" onClick={() => setSettleModalOpen(false)}>Cancel</Button>
+            <Button onClick={confirmSettleDebt}>Confirm Settlement</Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

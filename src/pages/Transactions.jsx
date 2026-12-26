@@ -10,7 +10,17 @@ import { exportToCSV } from '../utils/exportUtils';
 import './TransactionsPage.css';
 
 const Transactions = () => {
-  const { transactions, addTransaction, deleteTransaction, loading } = useFinance();
+  const {
+    transactions,
+    accounts,
+    creditCards,
+    giftCards,
+    paymentApps,
+    addTransaction,
+    updateTransaction,
+    deleteTransaction,
+    loading
+  } = useFinance();
   const { addToast } = useToast();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -27,25 +37,36 @@ const Transactions = () => {
     setIsModalOpen(true);
   };
 
-  const handleSave = (data) => {
-    if (editingData && editingData.id) {
-      deleteTransaction(editingData.id);
+  const handleSave = async (data) => {
+    try {
+      if (editingData && editingData.id) {
+        await updateTransaction(editingData.id, data);
+        addToast('Transaction updated successfully!', 'success');
+      } else {
+        await addTransaction(data);
+        addToast(
+          data.txKind === 'transfer'
+            ? 'Internal transfer recorded!'
+            : 'Transaction recorded successfully!',
+          'success'
+        );
+      }
+      setIsModalOpen(false);
+      setEditingData(null);
+    } catch (err) {
+      addToast(err?.message || 'Failed to save transaction.', 'error');
     }
-    
-    addTransaction(data);
-    setIsModalOpen(false);
-    addToast(editingData && editingData.id ? 'Transaction updated successfully!' : 'Transaction recorded successfully!', 'success');
   };
 
   const handleDeleteRequest = (id) => {
     setConfirmDeleteId(id);
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (confirmDeleteId) {
-      deleteTransaction(confirmDeleteId);
+      await deleteTransaction(confirmDeleteId);
       setConfirmDeleteId(null);
-      addToast('Transaction removed from ledger.', 'info');
+      addToast('Transaction removed and balances recalculated.', 'info');
     }
   };
 
@@ -54,10 +75,13 @@ const Transactions = () => {
       <div className="transactions-header-toolbar">
         <div className="header-meta-left">
           <h2 className="page-heading">Financial Ledger</h2>
-          <p className="page-subheading">Complete chronological record with debt splits and tags</p>
+          <p className="page-subheading">Complete record of income, expenses, transfers, cards, gift cards & splits</p>
         </div>
         <div className="header-meta-actions">
-          <Button variant="secondary" onClick={() => exportToCSV(transactions)}>
+          <Button
+            variant="secondary"
+            onClick={() => exportToCSV(transactions, { accounts, creditCards, giftCards, paymentApps })}
+          >
             <Download size={16} />
             <span>Export CSV</span>
           </Button>
@@ -71,29 +95,36 @@ const Transactions = () => {
       {loading ? (
         <div style={{ marginTop: 'var(--spacing-lg)' }}>
           {[...Array(6)].map((_, i) => (
-             <div key={i} className="skeleton-block" style={{ height: '56px', width: '100%', marginBottom: 'var(--spacing-sm)' }}></div>
+            <div key={i} className="skeleton-block" style={{ height: '56px', width: '100%', marginBottom: 'var(--spacing-sm)' }}></div>
           ))}
         </div>
       ) : (
-        <TransactionList 
-          transactions={transactions} 
+        <TransactionList
+          transactions={transactions}
           onEdit={handleEdit}
           onDelete={handleDeleteRequest}
         />
       )}
 
       {/* Add / Edit Transaction Modal */}
-      <Modal 
-        isOpen={isModalOpen} 
-        onClose={() => setIsModalOpen(false)} 
-        title={editingData && editingData.id ? "Edit Transaction" : (editingData?.type === 'Credit' ? "Add New Income" : "Add New Expense")}
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => { setIsModalOpen(false); setEditingData(null); }}
+        title={
+          editingData && editingData.id
+            ? 'Edit Transaction'
+            : editingData?.type === 'Credit'
+              ? 'Add New Income'
+              : 'Add Transaction'
+        }
+        maxWidth="580px"
       >
-        <TransactionForm 
-          key={editingData?.id || editingData?.type || (isModalOpen ? 'open' : 'closed')}
+        <TransactionForm
+          key={editingData?.id || `${editingData?.type}-${isModalOpen}`}
           initialData={editingData}
-          onSave={handleSave} 
-          onCancel={() => setIsModalOpen(false)} 
-          onTypeChange={(newType) => setEditingData(prev => ({ ...prev, type: newType }))}
+          onSave={handleSave}
+          onCancel={() => { setIsModalOpen(false); setEditingData(null); }}
+          onTypeChange={(newType) => setEditingData((prev) => ({ ...prev, type: newType }))}
         />
       </Modal>
 
@@ -104,7 +135,7 @@ const Transactions = () => {
         title="Confirm Transaction Deletion"
       >
         <div style={{ marginBottom: 'var(--spacing-lg)', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-          Are you sure you want to delete this record from the ledger? This action cannot be reversed.
+          Are you sure you want to delete this record? Linked bank, cash, card, and gift card balances will automatically recalculate.
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--spacing-md)' }}>
           <Button variant="secondary" onClick={() => setConfirmDeleteId(null)}>Cancel</Button>

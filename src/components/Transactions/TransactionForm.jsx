@@ -1,12 +1,19 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import { 
-  ArrowDownRight, 
-  ArrowUpRight, 
-  Users, 
-  Clock
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  ArrowLeftRight,
+  Users,
+  Clock,
+  Landmark,
+  CreditCard,
+  Gift,
+  Wallet
 } from 'lucide-react';
 import { useFinance } from '../../context/FinanceContext';
+import { validateMoney, splitEvenly, fromMinor, toMinor, formatMoney } from '../../utils/money';
+import { DEFAULT_CASH_ACCOUNT_ID } from '../../utils/financeEngine';
 import './TransactionForm.css';
 
 const EXPENSE_CATEGORIES = [
@@ -28,15 +35,11 @@ const INCOME_CATEGORIES = [
   { value: 'Other', label: 'Other Income' }
 ];
 
-const EXPENSE_PAYMENT_MODES = ['UPI', 'Credit Card', 'Debit Card', 'Cash', 'Net Banking', 'Mixed/Multiple'];
-const INCOME_PAYMENT_MODES = ['Net Banking', 'UPI', 'Cash', 'Cheque', 'Direct Transfer', 'Other'];
-
-const APPS = ['None', 'Google Pay', 'PhonePe', 'Paytm', 'Amazon Pay', 'Other', 'Mixed/Multiple'];
-const NATURES = ['Online', 'Offline', 'Mixed'];
 const FOR_WHOM = ['Self', 'Friend', 'Family', 'Other'];
+const NATURES = ['Online', 'Offline', 'Mixed'];
 
 const recalculateOwes = (amount, totalPeople, isFullDebt, existingOwes = []) => {
-  const numAmount = Number(amount) || 0;
+  const numAmount = fromMinor(toMinor(amount));
   if (numAmount <= 0) return existingOwes;
 
   if (isFullDebt) {
@@ -48,57 +51,67 @@ const recalculateOwes = (amount, totalPeople, isFullDebt, existingOwes = []) => 
   }
 
   const peopleCount = Math.max(2, Number(totalPeople) || 2);
-  const splitAmt = Number((numAmount / peopleCount).toFixed(2));
+  const shares = splitEvenly(numAmount, peopleCount);
 
-  return Array.from({ length: peopleCount - 1 }).map((_, i) => ({
+  // Assign user's share as index 0, remaining shares to friends
+  return shares.slice(1).map((share, i) => ({
     name: existingOwes[i]?.name || `Person ${i + 1}`,
-    amount: splitAmt,
+    amount: share,
     settled: existingOwes[i]?.settled || false
   }));
 };
 
 const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange }) => {
-  const { settings } = useFinance();
+  const { settings, accountSummary, creditCardSummary, giftCardSummary, paymentApps } = useFinance();
   const currSymbol = settings?.currency || '₹';
 
+  const bankAccounts = accountSummary?.bankAccounts || [];
+  const allAccounts = accountSummary?.accounts || [];
+  const activeCards = (creditCardSummary?.cards || []).filter((c) => c.active !== false);
+  const activeGiftCards = (giftCardSummary?.giftCards || []).filter((g) => g.status !== 'expired');
+  const activeApps = (paymentApps || []).filter((p) => p.active !== false);
+
+  const inferInitialInstrument = () => {
+    if (initialData?.paymentInstrument) return initialData.paymentInstrument;
+    if (initialData?.giftCardId) return 'gift_card';
+    if (initialData?.creditCardId || initialData?.paymentMode === 'Credit Card') return 'credit_card';
+    if (initialData?.paymentMode === 'Cash' || initialData?.accountId === DEFAULT_CASH_ACCOUNT_ID) return 'cash';
+    if (initialData?.paymentMode === 'BNPL') return 'bnpl';
+    return 'bank';
+  };
+
   const [formData, setFormData] = useState(() => {
-    if (initialData) {
-      return {
-        amount: initialData.amount || '',
-        type: initialData.type || 'Debit',
-        date: initialData.date ? new Date(initialData.date).toISOString().slice(0, 16) : new Date().toISOString().slice(0, 16),
-        includeTime: initialData.includeTime !== false,
-        category: initialData.category || (initialData.type === 'Credit' ? 'Salary' : 'Food'),
-        subCategory: initialData.subCategory || '',
-        paymentMode: initialData.paymentMode || (initialData.type === 'Credit' ? 'Net Banking' : 'UPI'),
-        appUsed: initialData.appUsed || (initialData.type === 'Credit' ? 'None' : 'Google Pay'),
-        transactionNature: initialData.transactionNature || 'Online',
-        mixedSplit: initialData.mixedSplit || { online: '', offline: '' },
-        description: initialData.description || '',
-        forWhom: initialData.forWhom || 'Self',
-        split: initialData.split || {
-          enabled: false,
-          isFullDebt: false,
-          totalPeople: 2,
-          paidBy: 'You',
-          owes: []
-        }
-      };
-    }
+    const type = initialData?.type || 'Debit';
+    const txKind = initialData?.txKind || (type === 'Credit' ? 'income' : 'expense');
+    const instrument = inferInitialInstrument();
     return {
-      amount: '',
-      type: 'Debit',
-      date: new Date().toISOString().slice(0, 16),
-      includeTime: false,
-      category: 'Food',
-      subCategory: '',
-      paymentMode: 'UPI',
-      appUsed: 'Google Pay',
-      transactionNature: 'Online',
-      mixedSplit: { online: '', offline: '' },
-      description: '',
-      forWhom: 'Self',
-      split: {
+      amount: initialData?.amount !== undefined ? String(initialData.amount) : '',
+      type,
+      txKind,
+      paymentInstrument: instrument,
+      accountId: initialData?.accountId || (instrument === 'cash' ? DEFAULT_CASH_ACCOUNT_ID : (bankAccounts[0]?.id || '')),
+      fromAccountId: initialData?.fromAccountId || bankAccounts[0]?.id || '',
+      toAccountId: initialData?.toAccountId || allAccounts.find((a) => a.id !== bankAccounts[0]?.id)?.id || DEFAULT_CASH_ACCOUNT_ID,
+      paymentAppId: initialData?.paymentAppId || '',
+      creditCardId: initialData?.creditCardId || activeCards[0]?.id || '',
+      giftCardId: initialData?.giftCardId || activeGiftCards[0]?.id || '',
+      merchant: initialData?.merchant || '',
+      dueDate: initialData?.dueDate || '',
+      bnplProvider: initialData?.bnplProvider || '',
+      bnplSettled: Boolean(initialData?.bnplSettled),
+      date: initialData?.date
+        ? new Date(initialData.date).toISOString().slice(0, 16)
+        : new Date().toISOString().slice(0, 16),
+      includeTime: Boolean(initialData?.includeTime),
+      category: initialData?.category || (type === 'Credit' ? 'Salary' : 'Food'),
+      subCategory: initialData?.subCategory || '',
+      paymentMode: initialData?.paymentMode || (type === 'Credit' ? 'Net Banking' : 'UPI'),
+      appUsed: initialData?.appUsed || 'None',
+      transactionNature: initialData?.transactionNature || (instrument === 'cash' ? 'Offline' : 'Online'),
+      mixedSplit: initialData?.mixedSplit || { online: '', offline: '' },
+      description: initialData?.description || '',
+      forWhom: initialData?.forWhom || 'Self',
+      split: initialData?.split || {
         enabled: false,
         isFullDebt: false,
         totalPeople: 2,
@@ -108,562 +121,678 @@ const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange })
     };
   });
 
-  const [errors, setErrors] = useState({});
+  const [errorMsg, setErrorMsg] = useState('');
 
-  const activeCategories = formData.type === 'Credit' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-  const activePaymentModes = formData.type === 'Credit' ? INCOME_PAYMENT_MODES : EXPENSE_PAYMENT_MODES;
+  const isTransfer = formData.txKind === 'transfer';
+  const isIncome = formData.txKind === 'income';
+  const isExpense = !isTransfer && !isIncome;
 
-  const handleTypeSwitch = (newType) => {
-    if (formData.type === newType) return;
+  const selectedCard = useMemo(
+    () => activeCards.find((c) => c.id === formData.creditCardId),
+    [activeCards, formData.creditCardId]
+  );
+  const selectedGiftCard = useMemo(
+    () => activeGiftCards.find((g) => g.id === formData.giftCardId),
+    [activeGiftCards, formData.giftCardId]
+  );
 
-    setFormData(prev => {
-      const updated = { ...prev, type: newType };
+  const handleModeSwitch = (mode) => {
+    setErrorMsg('');
+    if (mode === 'income') {
+      const nextInstrument = formData.paymentInstrument === 'cash' ? 'cash' : 'bank';
+      setFormData((prev) => ({
+        ...prev,
+        type: 'Credit',
+        txKind: 'income',
+        paymentInstrument: nextInstrument,
+        category: INCOME_CATEGORIES.some((c) => c.value === prev.category) ? prev.category : 'Salary',
+        paymentMode: nextInstrument === 'cash' ? 'Cash' : 'Net Banking',
+        split: { ...prev.split, enabled: false }
+      }));
+      if (onTypeChange) onTypeChange('Credit');
+    } else if (mode === 'expense') {
+      setFormData((prev) => ({
+        ...prev,
+        type: 'Debit',
+        txKind: 'expense',
+        category: EXPENSE_CATEGORIES.some((c) => c.value === prev.category) ? prev.category : 'Food'
+      }));
+      if (onTypeChange) onTypeChange('Debit');
+    } else if (mode === 'transfer') {
+      setFormData((prev) => ({
+        ...prev,
+        type: 'Debit',
+        txKind: 'transfer',
+        category: 'Other',
+        subCategory: 'Internal Transfer',
+        split: { ...prev.split, enabled: false }
+      }));
+    }
+  };
 
-      if (newType === 'Credit') {
-        const isCurrentIncomeCat = INCOME_CATEGORIES.some(c => c.value === prev.category);
-        if (!isCurrentIncomeCat) updated.category = 'Salary';
-
-        if (prev.paymentMode === 'Credit Card' || prev.paymentMode === 'Debit Card') {
-          updated.paymentMode = 'Net Banking';
-        }
-        updated.split = { ...prev.split, enabled: false };
-      } else {
-        const isCurrentExpenseCat = EXPENSE_CATEGORIES.some(c => c.value === prev.category);
-        if (!isCurrentExpenseCat) updated.category = 'Food';
+  const handleInstrumentChange = (instrument) => {
+    setErrorMsg('');
+    setFormData((prev) => {
+      const next = { ...prev, paymentInstrument: instrument };
+      if (instrument === 'cash') {
+        next.accountId = DEFAULT_CASH_ACCOUNT_ID;
+        next.paymentMode = 'Cash';
+        next.transactionNature = 'Offline';
+        next.paymentAppId = '';
+        next.appUsed = 'None';
+      } else if (instrument === 'bank') {
+        next.accountId = prev.accountId && prev.accountId !== DEFAULT_CASH_ACCOUNT_ID ? prev.accountId : (bankAccounts[0]?.id || '');
+        next.paymentMode = isIncome ? 'Net Banking' : 'UPI';
+        next.transactionNature = 'Online';
+      } else if (instrument === 'credit_card') {
+        next.paymentMode = 'Credit Card';
+        next.transactionNature = 'Online';
+        next.paymentAppId = '';
+        next.appUsed = 'None';
+        if (!prev.creditCardId && activeCards[0]) next.creditCardId = activeCards[0].id;
+      } else if (instrument === 'gift_card') {
+        next.paymentMode = 'Gift Card';
+        next.transactionNature = 'Online';
+        next.paymentAppId = '';
+        if (!prev.giftCardId && activeGiftCards[0]) next.giftCardId = activeGiftCards[0].id;
+      } else if (instrument === 'bnpl') {
+        next.paymentMode = 'BNPL';
+        next.transactionNature = 'Online';
+        next.paymentAppId = '';
       }
-
-      return updated;
+      return next;
     });
+  };
 
-    onTypeChange?.(newType);
+  const handlePaymentAppChange = (appId) => {
+    const app = activeApps.find((a) => a.id === appId);
+    setFormData((prev) => ({
+      ...prev,
+      paymentAppId: appId,
+      appUsed: app ? app.appName : 'None',
+      paymentMode: app ? 'UPI' : prev.paymentMode,
+      accountId: app?.linkedAccountId || prev.accountId
+    }));
   };
 
   const handleChange = (field, value) => {
-    setFormData(prev => {
-      const updated = { ...prev, [field]: value };
-
-      if (field === 'amount' && prev.split.enabled) {
-        updated.split = {
-          ...prev.split,
-          owes: recalculateOwes(value, prev.split.totalPeople, prev.split.isFullDebt, prev.split.owes)
+    setErrorMsg('');
+    setFormData((prev) => {
+      const next = { ...prev, [field]: value };
+      if (field === 'amount' && next.split.enabled) {
+        next.split = {
+          ...next.split,
+          owes: recalculateOwes(value, next.split.totalPeople, next.split.isFullDebt, next.split.owes)
         };
       }
-
-      if (field === 'paymentMode' && value === 'Cash') {
-        updated.transactionNature = 'Offline';
-        updated.appUsed = 'None';
-      }
-
-      return updated;
+      return next;
     });
-
-    if (errors[field]) {
-      setErrors(prev => ({ ...prev, [field]: null }));
-    }
   };
 
   const handleSplitToggle = (enabled) => {
-    setFormData(prev => {
-      const owes = enabled 
-        ? recalculateOwes(prev.amount, prev.split.totalPeople, prev.split.isFullDebt, prev.split.owes)
-        : [];
-      return {
-        ...prev,
-        split: { ...prev.split, enabled, owes }
-      };
-    });
-  };
-
-  const handleSplitModeChange = (isFullDebt) => {
-    setFormData(prev => ({
+    setFormData((prev) => ({
       ...prev,
       split: {
         ...prev.split,
-        isFullDebt,
-        owes: recalculateOwes(prev.amount, prev.split.totalPeople, isFullDebt, prev.split.owes)
+        enabled,
+        owes: enabled ? recalculateOwes(prev.amount, prev.split.totalPeople, prev.split.isFullDebt, prev.split.owes) : []
       }
     }));
   };
 
-  const handleTotalPeopleChange = (val) => {
-    const totalPeople = parseInt(val, 10) || 2;
-    setFormData(prev => ({
-      ...prev,
-      split: {
-        ...prev.split,
-        totalPeople,
-        owes: recalculateOwes(prev.amount, totalPeople, prev.split.isFullDebt, prev.split.owes)
-      }
-    }));
-  };
-
-  const handleOwesChange = (index, field, value) => {
-    setFormData(prev => {
+  const handleOweChange = (index, field, value) => {
+    setFormData((prev) => {
       const newOwes = [...prev.split.owes];
-      newOwes[index] = { 
-        ...newOwes[index], 
-        [field]: field === 'amount' ? (Number(value) || 0) : value 
+      newOwes[index] = {
+        ...newOwes[index],
+        [field]: field === 'amount' ? value : value
       };
-      return {
-        ...prev,
-        split: { ...prev.split, owes: newOwes }
-      };
+      return { ...prev, split: { ...prev.split, owes: newOwes } };
     });
-  };
-
-  const validate = () => {
-    const newErrors = {};
-    if (!formData.amount || Number(formData.amount) <= 0) {
-      newErrors.amount = "Please enter a valid amount greater than 0";
-    }
-    if (!formData.description?.trim()) {
-      newErrors.description = "Please provide a description or reference name";
-    }
-    
-    if (formData.transactionNature === 'Mixed' && formData.paymentMode !== 'Cash') {
-      const onlineAmt = Number(formData.mixedSplit.online) || 0;
-      const offlineAmt = Number(formData.mixedSplit.offline) || 0;
-      const total = Number(formData.amount) || 0;
-      if (Math.abs((onlineAmt + offlineAmt) - total) > 0.05) {
-        newErrors.mixedSplit = `Online (${onlineAmt}) & offline (${offlineAmt}) must sum to total amount (${total})`;
-      }
-    }
-    
-    if (formData.type === 'Debit' && formData.split.enabled) {
-      if (!formData.split.isFullDebt && formData.split.totalPeople < 2) {
-        newErrors.totalPeople = "Need at least 2 people to split";
-      }
-      if (formData.split.isFullDebt && !formData.split.owes[0]?.name?.trim()) {
-        newErrors.splitName = "Please enter the name of the borrower";
-      }
-      
-      const totalSplit = formData.split.owes.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
-      const userShare = Number(formData.amount) - totalSplit;
-      
-      if (userShare < -0.05) {
-        newErrors.splitAmounts = "Split amounts exceed the total transaction amount";
-      }
-    }
-    
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!validate()) return;
+    setErrorMsg('');
+
+    const amtCheck = validateMoney(formData.amount, { label: 'Amount' });
+    if (!amtCheck.valid) {
+      setErrorMsg(amtCheck.error);
+      return;
+    }
+
+    if (isTransfer) {
+      if (!formData.fromAccountId || !formData.toAccountId) {
+        setErrorMsg('Please select both source and destination accounts.');
+        return;
+      }
+      if (formData.fromAccountId === formData.toAccountId) {
+        setErrorMsg('Source and destination accounts must be different.');
+        return;
+      }
+    }
+
+    if (isExpense && formData.paymentInstrument === 'credit_card' && !formData.creditCardId) {
+      setErrorMsg('Please select a credit card or add one in the Credit Cards module.');
+      return;
+    }
+
+    if (isExpense && formData.paymentInstrument === 'gift_card') {
+      if (!formData.giftCardId) {
+        setErrorMsg('Please select a gift card.');
+        return;
+      }
+      const isEditingSameCard = initialData?.giftCardId === formData.giftCardId && initialData?.id;
+      const available = (selectedGiftCard?.remainingBalance || 0) + (isEditingSameCard ? Number(initialData.amount) : 0);
+      if (toMinor(amtCheck.value) > toMinor(available)) {
+        setErrorMsg(`Insufficient gift card balance. Available: ${formatMoney(available, currSymbol, { mode: 'always' })}`);
+        return;
+      }
+    }
+
+    const finalTxKind = isTransfer
+      ? 'transfer'
+      : isIncome
+        ? 'income'
+        : formData.paymentInstrument === 'gift_card'
+          ? 'gift_card_spend'
+          : 'expense';
+
+    const fromAcc = allAccounts.find((a) => a.id === formData.fromAccountId);
+    const toAcc = allAccounts.find((a) => a.id === formData.toAccountId);
 
     const payload = {
-      ...formData,
       id: initialData?.id || uuidv4(),
-      transactionNumber: initialData?.transactionNumber || `TX-${Date.now().toString().slice(-4)}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`,
-      amount: Number(formData.amount),
+      transactionNumber: initialData?.transactionNumber || `${isTransfer ? 'TR' : formData.paymentInstrument === 'gift_card' ? 'GC' : 'TX'}-${Date.now().toString().slice(-4)}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`,
+      createdAt: initialData?.createdAt || Date.now(),
+      amount: amtCheck.value,
+      type: isIncome ? 'Credit' : 'Debit',
+      txKind: finalTxKind,
+      paymentInstrument: formData.paymentInstrument,
+      category: formData.category,
+      subCategory: formData.subCategory || (isTransfer ? 'Internal Transfer' : ''),
       date: new Date(formData.date).toISOString(),
-      createdAt: initialData?.createdAt || Date.now()
+      includeTime: formData.includeTime,
+      paymentMode: formData.paymentMode,
+      appUsed: formData.appUsed || 'None',
+      paymentAppId: formData.paymentInstrument === 'bank' ? (formData.paymentAppId || '') : '',
+      transactionNature: formData.transactionNature,
+      mixedSplit: formData.transactionNature === 'Mixed'
+        ? {
+            online: fromMinor(toMinor(formData.mixedSplit.online)),
+            offline: fromMinor(toMinor(formData.mixedSplit.offline))
+          }
+        : undefined,
+      description: formData.description.trim() || (
+        isTransfer
+          ? `Transfer: ${fromAcc?.name || 'Account'} → ${toAcc?.name || 'Account'}`
+          : `${formData.category} ${isIncome ? 'Income' : 'Expense'}`
+      ),
+      forWhom: formData.forWhom,
+      merchant: formData.merchant.trim() || '',
+      dueDate: formData.dueDate || '',
+      bnplProvider: formData.paymentInstrument === 'bnpl' ? (formData.bnplProvider.trim() || 'BNPL') : '',
+      bnplSettled: formData.paymentInstrument === 'bnpl' ? Boolean(formData.bnplSettled) : false,
+      accountId: (!isTransfer && (formData.paymentInstrument === 'bank' || formData.paymentInstrument === 'cash'))
+        ? (formData.paymentInstrument === 'cash' ? DEFAULT_CASH_ACCOUNT_ID : (formData.accountId || ''))
+        : '',
+      fromAccountId: isTransfer ? formData.fromAccountId : '',
+      toAccountId: isTransfer ? formData.toAccountId : '',
+      creditCardId: (isExpense && formData.paymentInstrument === 'credit_card') ? formData.creditCardId : '',
+      giftCardId: (isExpense && formData.paymentInstrument === 'gift_card') ? formData.giftCardId : '',
+      split: (isExpense && formData.split.enabled)
+        ? {
+            ...formData.split,
+            owes: formData.split.owes.map((o) => ({
+              ...o,
+              amount: fromMinor(toMinor(o.amount))
+            }))
+          }
+        : { enabled: false, isFullDebt: false, totalPeople: 2, paidBy: 'You', owes: [] }
     };
-    
-    if (payload.transactionNature === 'Mixed' && payload.paymentMode !== 'Cash') {
-      payload.mixedSplit = {
-        online: Number(payload.mixedSplit.online) || 0,
-        offline: Number(payload.mixedSplit.offline) || 0
-      };
-    } else {
-      delete payload.mixedSplit;
-    }
 
     onSave(payload);
   };
 
+  const categories = isIncome ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+
   return (
-    <form className="transaction-form" onSubmit={handleSubmit}>
-      {initialData?.transactionNumber && (
-        <div className="reference-badge-row">
-          <span className="ref-title">Transaction ID:</span>
-          <span className="ref-code">{initialData.transactionNumber}</span>
+    <form onSubmit={handleSubmit} className="tx-modern-form">
+      {/* Segmented Mode Toggle */}
+      <div className="tx-type-switcher" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+        <button
+          type="button"
+          className={`type-switch-btn ${isExpense ? 'active debit' : ''}`}
+          onClick={() => handleModeSwitch('expense')}
+        >
+          <ArrowUpRight size={15} />
+          <span>Expense</span>
+        </button>
+        <button
+          type="button"
+          className={`type-switch-btn ${isIncome ? 'active credit' : ''}`}
+          onClick={() => handleModeSwitch('income')}
+        >
+          <ArrowDownRight size={15} />
+          <span>Income</span>
+        </button>
+        <button
+          type="button"
+          className={`type-switch-btn ${isTransfer ? 'active' : ''}`}
+          style={isTransfer ? { background: 'var(--primary)', color: '#fff' } : undefined}
+          onClick={() => handleModeSwitch('transfer')}
+        >
+          <ArrowLeftRight size={15} />
+          <span>Transfer</span>
+        </button>
+      </div>
+
+      {/* Hero Decimal Amount Input */}
+      <div className="tx-hero-amount-wrap">
+        <span className="tx-currency-prefix">{currSymbol}</span>
+        <input
+          type="number"
+          step="0.01"
+          min="0.01"
+          inputMode="decimal"
+          placeholder="0.00"
+          className="tx-hero-amount-input"
+          value={formData.amount}
+          onChange={(e) => handleChange('amount', e.target.value)}
+          autoFocus
+        />
+      </div>
+
+      {errorMsg && (
+        <div className="module-form-error">{errorMsg}</div>
+      )}
+
+      {/* Payment Instrument Selector (Income/Expense) */}
+      {!isTransfer && (
+        <div className="tx-field-group">
+          <label className="tx-label">{isIncome ? 'Received Into' : 'Paid Using'}</label>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`module-tab ${formData.paymentInstrument === 'bank' ? 'active' : ''}`}
+              onClick={() => handleInstrumentChange('bank')}
+            >
+              <Landmark size={13} /> Bank / UPI
+            </button>
+            <button
+              type="button"
+              className={`module-tab ${formData.paymentInstrument === 'cash' ? 'active' : ''}`}
+              onClick={() => handleInstrumentChange('cash')}
+            >
+              <Wallet size={13} /> Cash
+            </button>
+            {isExpense && (
+              <>
+                <button
+                  type="button"
+                  className={`module-tab ${formData.paymentInstrument === 'credit_card' ? 'active' : ''}`}
+                  onClick={() => handleInstrumentChange('credit_card')}
+                >
+                  <CreditCard size={13} /> Credit Card
+                </button>
+                <button
+                  type="button"
+                  className={`module-tab ${formData.paymentInstrument === 'gift_card' ? 'active' : ''}`}
+                  onClick={() => handleInstrumentChange('gift_card')}
+                >
+                  <Gift size={13} /> Gift Card
+                </button>
+                <button
+                  type="button"
+                  className={`module-tab ${formData.paymentInstrument === 'bnpl' ? 'active' : ''}`}
+                  onClick={() => handleInstrumentChange('bnpl')}
+                >
+                  <Clock size={13} /> BNPL
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Modern Segmented Tab Switcher */}
-      <div className="form-type-tabs">
-        <button 
-          type="button" 
-          className={`form-type-tab debit ${formData.type === 'Debit' ? 'active' : ''}`}
-          onClick={() => handleTypeSwitch('Debit')}
-        >
-          <ArrowDownRight size={17} />
-          <span>Add Expense</span>
-        </button>
-        <button 
-          type="button" 
-          className={`form-type-tab credit ${formData.type === 'Credit' ? 'active' : ''}`}
-          onClick={() => handleTypeSwitch('Credit')}
-        >
-          <ArrowUpRight size={17} />
-          <span>Add Income</span>
-        </button>
-      </div>
-
-      {/* Hero Amount Input Card */}
-      <div className={`amount-hero-card ${formData.type === 'Debit' ? 'debit' : 'credit'}`}>
-        <div className="amount-label-row">
-          <span className="amount-label">
-            {formData.type === 'Debit' ? 'Expense Amount' : 'Income Amount'}
-          </span>
-          <span className={`amount-type-tag ${formData.type === 'Debit' ? 'debit' : 'credit'}`}>
-            {formData.type === 'Debit' ? 'Outgoing' : 'Incoming'}
-          </span>
+      {/* Contextual Account / Card / Gift Card Selection */}
+      {isTransfer ? (
+        <div className="tx-grid-2">
+          <div className="tx-field-group">
+            <label className="tx-label">From Account</label>
+            <select
+              className="tx-input"
+              value={formData.fromAccountId}
+              onChange={(e) => handleChange('fromAccountId', e.target.value)}
+            >
+              <option value="">Select source...</option>
+              {allAccounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.name} ({formatMoney(acc.currentBalance, currSymbol)})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="tx-field-group">
+            <label className="tx-label">To Account</label>
+            <select
+              className="tx-input"
+              value={formData.toAccountId}
+              onChange={(e) => handleChange('toAccountId', e.target.value)}
+            >
+              <option value="">Select destination...</option>
+              {allAccounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.name} ({formatMoney(acc.currentBalance, currSymbol)})
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        <div className="amount-input-box">
-          <span className="currency-symbol">{currSymbol}</span>
-          <input
-            type="number"
-            step="any"
-            autoFocus
-            className="amount-number-input"
-            placeholder="0.00"
-            value={formData.amount}
-            onChange={e => handleChange('amount', e.target.value)}
-            onWheel={e => e.target.blur()}
-          />
+      ) : formData.paymentInstrument === 'bank' ? (
+        <div className="tx-grid-2">
+          <div className="tx-field-group">
+            <label className="tx-label">{isIncome ? 'Destination Bank Account' : 'Source Bank Account'}</label>
+            <select
+              className="tx-input"
+              value={formData.accountId}
+              onChange={(e) => handleChange('accountId', e.target.value)}
+            >
+              <option value="">Unassigned</option>
+              {bankAccounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.name} ({formatMoney(acc.currentBalance, currSymbol)})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="tx-field-group">
+            <label className="tx-label">UPI / Payment App (Optional)</label>
+            <select
+              className="tx-input"
+              value={formData.paymentAppId}
+              onChange={(e) => handlePaymentAppChange(e.target.value)}
+            >
+              <option value="">Direct Bank / Card</option>
+              {activeApps.map((app) => {
+                const linked = bankAccounts.find((a) => a.id === app.linkedAccountId);
+                return (
+                  <option key={app.id} value={app.id}>
+                    {app.appName}{linked ? ` → ${linked.name}` : ''}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
         </div>
-        {errors.amount && <span className="field-error-msg center">{errors.amount}</span>}
-      </div>
-
-      {/* Form Fields Grid */}
-      <div className="form-fields-grid">
-        {/* Row 1: Date & Time + Category */}
-        <div className="form-grid-row">
-          <div className="form-col">
-            <div className="col-label-bar">
-              <label className="ui-label">
-                Date {formData.includeTime ? '& Time' : ''}
-              </label>
-              <label className="time-checkbox-toggle">
-                <input 
-                  type="checkbox" 
-                  checked={formData.includeTime} 
-                  onChange={(e) => handleChange('includeTime', e.target.checked)}
-                />
-                <Clock size={12} />
-                <span>Time</span>
-              </label>
-            </div>
-            <input 
-              type={formData.includeTime ? "datetime-local" : "date"} 
-              className="ui-input"
-              value={formData.includeTime ? formData.date.slice(0, 16) : formData.date.slice(0, 10)} 
-              onChange={e => {
-                let val = e.target.value;
-                if (!formData.includeTime && val.length === 10) {
-                  val = `${val}T00:00`;
-                }
-                handleChange('date', val);
-              }} 
+      ) : formData.paymentInstrument === 'credit_card' ? (
+        <div className="tx-grid-2">
+          <div className="tx-field-group">
+            <label className="tx-label">Credit Card</label>
+            <select
+              className="tx-input"
+              value={formData.creditCardId}
+              onChange={(e) => handleChange('creditCardId', e.target.value)}
+            >
+              <option value="">Select card...</option>
+              {activeCards.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.issuer} {c.cardName} (Avail: {formatMoney(c.availableLimit, currSymbol)})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="tx-field-group">
+            <label className="tx-label">Merchant (Optional)</label>
+            <input
+              type="text"
+              className="tx-input"
+              placeholder="e.g. Amazon India"
+              value={formData.merchant}
+              onChange={(e) => handleChange('merchant', e.target.value)}
             />
           </div>
-
-          <div className="form-col">
-            <div className="col-label-bar">
-              <label className="ui-label">Category</label>
+          {selectedCard && (
+            <div style={{ gridColumn: '1 / -1', fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+              Adds to card outstanding balance (won&apos;t deduct bank balance until you pay the card bill).
             </div>
-            <select 
-              className="ui-input ui-select"
-              value={formData.category} 
-              onChange={e => handleChange('category', e.target.value)}
+          )}
+        </div>
+      ) : formData.paymentInstrument === 'gift_card' ? (
+        <div className="tx-field-group">
+          <label className="tx-label">Gift Card</label>
+          <select
+            className="tx-input"
+            value={formData.giftCardId}
+            onChange={(e) => handleChange('giftCardId', e.target.value)}
+          >
+            <option value="">Select gift card...</option>
+            {activeGiftCards.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name} ({g.brand}) · Bal: {formatMoney(g.remainingBalance, currSymbol, { mode: 'always' })}
+              </option>
+            ))}
+          </select>
+          {selectedGiftCard && (
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+              Available voucher balance: {formatMoney(selectedGiftCard.remainingBalance, currSymbol, { mode: 'always' })} (won&apos;t deduct bank accounts).
+            </span>
+          )}
+        </div>
+      ) : formData.paymentInstrument === 'bnpl' ? (
+        <div className="tx-grid-2">
+          <div className="tx-field-group">
+            <label className="tx-label">BNPL Provider</label>
+            <input
+              type="text"
+              className="tx-input"
+              placeholder="e.g. Simpl, LazyPay, Amazon Pay Later"
+              value={formData.bnplProvider}
+              onChange={(e) => handleChange('bnplProvider', e.target.value)}
+            />
+          </div>
+          <div className="tx-field-group">
+            <label className="tx-label">Repayment Due Date</label>
+            <input
+              type="date"
+              className="tx-input"
+              value={formData.dueDate}
+              onChange={(e) => handleChange('dueDate', e.target.value)}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Core Metadata */}
+      <div className="tx-grid-2">
+        {!isTransfer && (
+          <div className="tx-field-group">
+            <label className="tx-label">Category</label>
+            <select
+              className="tx-input"
+              value={formData.category}
+              onChange={(e) => handleChange('category', e.target.value)}
             >
-              {activeCategories.map(c => (
+              {categories.map((c) => (
                 <option key={c.value} value={c.value}>{c.label}</option>
               ))}
             </select>
           </div>
+        )}
+        <div className="tx-field-group" style={isTransfer ? { gridColumn: '1 / -1' } : undefined}>
+          <label className="tx-label">Date & Time</label>
+          <input
+            type={formData.includeTime ? 'datetime-local' : 'date'}
+            className="tx-input"
+            value={formData.includeTime ? formData.date : formData.date.slice(0, 10)}
+            onChange={(e) => handleChange('date', formData.includeTime ? e.target.value : `${e.target.value}T12:00`)}
+            required
+          />
         </div>
+      </div>
 
-        {/* Row 2: Sub-category + Payment Mode */}
-        <div className="form-grid-row">
-          <div className="form-col">
-            <div className="col-label-bar">
-              <label className="ui-label">
-                Sub-category <span className="optional-tag">(Optional)</span>
-              </label>
-            </div>
-            <input 
-              type="text"
-              className="ui-input"
-              placeholder={formData.type === 'Debit' ? "e.g. Groceries, Dinner, Fuel" : "e.g. Performance Bonus, Dividends"}
-              value={formData.subCategory} 
-              onChange={e => handleChange('subCategory', e.target.value)}
+      {/* Description */}
+      <div className="tx-field-group">
+        <label className="tx-label">Description / Notes</label>
+        <input
+          type="text"
+          className="tx-input"
+          placeholder={isTransfer ? 'e.g. Monthly reserve or ATM cash withdrawal' : 'e.g. Groceries, Client retainer, Flight ticket'}
+          value={formData.description}
+          onChange={(e) => handleChange('description', e.target.value)}
+        />
+      </div>
+
+      {/* Mode & Channel */}
+      {!isTransfer && (
+        <div className="tx-grid-2">
+          <div className="tx-field-group">
+            <label className="tx-label">Channel Nature</label>
+            <select
+              className="tx-input"
+              value={formData.transactionNature}
+              onChange={(e) => handleChange('transactionNature', e.target.value)}
+            >
+              {NATURES.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </div>
+          <div className="tx-field-group">
+            <label className="tx-label">For Whom</label>
+            <select
+              className="tx-input"
+              value={formData.forWhom}
+              onChange={(e) => handleChange('forWhom', e.target.value)}
+            >
+              {FOR_WHOM.map((f) => <option key={f} value={f}>{f}</option>)}
+            </select>
+          </div>
+        </div>
+      )}
+
+      {formData.transactionNature === 'Mixed' && !isTransfer && (
+        <div className="tx-grid-2">
+          <div className="tx-field-group">
+            <label className="tx-label">Online Portion ({currSymbol})</label>
+            <input
+              type="number"
+              step="0.01"
+              className="tx-input"
+              value={formData.mixedSplit.online}
+              onChange={(e) => handleChange('mixedSplit', { ...formData.mixedSplit, online: e.target.value })}
             />
           </div>
-
-          <div className="form-col">
-            <div className="col-label-bar">
-              <label className="ui-label">Payment Mode</label>
-            </div>
-            <select 
-              className="ui-input ui-select"
-              value={formData.paymentMode} 
-              onChange={e => handleChange('paymentMode', e.target.value)}
-            >
-              {activePaymentModes.map(m => (
-                <option key={m} value={m}>{m}</option>
-              ))}
-            </select>
+          <div className="tx-field-group">
+            <label className="tx-label">Offline Portion ({currSymbol})</label>
+            <input
+              type="number"
+              step="0.01"
+              className="tx-input"
+              value={formData.mixedSplit.offline}
+              onChange={(e) => handleChange('mixedSplit', { ...formData.mixedSplit, offline: e.target.value })}
+            />
           </div>
         </div>
+      )}
 
-        {/* Row 3: App Used + Transaction Nature */}
-        <div className="form-grid-row">
-          <div className="form-col">
-            <div className="col-label-bar">
-              <label className="ui-label">App / Service</label>
-            </div>
-            <select 
-              className="ui-input ui-select"
-              value={formData.appUsed} 
-              onChange={e => handleChange('appUsed', e.target.value)}
-              disabled={formData.paymentMode === 'Cash'}
-            >
-              {APPS.map(a => (
-                <option key={a} value={a}>{a}</option>
-              ))}
-            </select>
-          </div>
+      {/* Split Bill / IOU Section */}
+      {isExpense && (
+        <div className="tx-split-box">
+          <label className="tx-split-toggle">
+            <input
+              type="checkbox"
+              checked={formData.split.enabled}
+              onChange={(e) => handleSplitToggle(e.target.checked)}
+            />
+            <Users size={15} />
+            <span>Split bill or record lent money (IOU)</span>
+          </label>
 
-          <div className="form-col">
-            <div className="col-label-bar">
-              <label className="ui-label">Transaction Nature</label>
-            </div>
-            <select 
-              className="ui-input ui-select"
-              value={formData.transactionNature} 
-              onChange={e => handleChange('transactionNature', e.target.value)}
-              disabled={formData.paymentMode === 'Cash'}
-            >
-              {NATURES.map(n => (
-                <option key={n} value={n}>{n}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Mixed Split Breakdown (if Mixed) */}
-        {formData.transactionNature === 'Mixed' && formData.paymentMode !== 'Cash' && (
-          <div className="mixed-split-card">
-            <span className="mixed-split-title">Specify Online & Offline Shares</span>
-            <div className="form-grid-row">
-              <div className="form-col">
-                <div className="col-label-bar">
-                  <label className="ui-label">Online Amount ({currSymbol})</label>
-                </div>
-                <input 
-                  type="number"
-                  className="ui-input"
-                  placeholder="0.00"
-                  value={formData.mixedSplit.online}
-                  onChange={e => handleChange('mixedSplit', { ...formData.mixedSplit, online: e.target.value })}
-                />
-              </div>
-              <div className="form-col">
-                <div className="col-label-bar">
-                  <label className="ui-label">Offline Amount ({currSymbol})</label>
-                </div>
-                <input 
-                  type="number"
-                  className="ui-input"
-                  placeholder="0.00"
-                  value={formData.mixedSplit.offline}
-                  onChange={e => handleChange('mixedSplit', { ...formData.mixedSplit, offline: e.target.value })}
-                />
-              </div>
-            </div>
-            {errors.mixedSplit && <span className="field-error-msg">{errors.mixedSplit}</span>}
-          </div>
-        )}
-
-        {/* Row 4: Description */}
-        <div className="form-col full-width">
-          <div className="col-label-bar">
-            <label className="ui-label">
-              Description <span className="required-mark">*</span>
-            </label>
-          </div>
-          <input 
-            type="text"
-            className={`ui-input ${errors.description ? 'has-error' : ''}`}
-            placeholder={formData.type === 'Debit' ? "e.g. Dinner with team at Smoke House Deli" : "e.g. Monthly salary from TechCorp"}
-            value={formData.description}
-            onChange={e => handleChange('description', e.target.value)}
-          />
-          {errors.description && <span className="field-error-msg">{errors.description}</span>}
-        </div>
-
-        {/* Row 5: Expense For (Debit only) */}
-        {formData.type === 'Debit' && (
-          <div className="form-col full-width">
-            <div className="col-label-bar">
-              <label className="ui-label">Expense For</label>
-            </div>
-            <div className="for-whom-chips">
-              {FOR_WHOM.map(person => (
-                <button
-                  key={person}
-                  type="button"
-                  className={`chip-btn ${formData.forWhom === person ? 'active' : ''}`}
-                  onClick={() => handleChange('forWhom', person)}
-                >
-                  {person}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Split Bill Section (Debit only) */}
-        {formData.type === 'Debit' && (
-          <div className={`split-section-card ${formData.split.enabled ? 'expanded' : ''}`}>
-            <div className="split-header-row">
-              <div className="split-title-group">
-                <div className="split-icon-badge">
-                  <Users size={16} />
-                </div>
-                <div>
-                  <h5 className="split-heading">Split Bill or Lend Money</h5>
-                  <p className="split-desc">Track who owes you and keep balances clear</p>
-                </div>
-              </div>
-              <label className="switch">
-                <input 
-                  type="checkbox" 
-                  checked={formData.split.enabled}
-                  onChange={e => handleSplitToggle(e.target.checked)}
-                />
-                <span className="slider round"></span>
-              </label>
-            </div>
-
-            {formData.split.enabled && (
-              <div className="split-expanded-content">
-                <div className="split-pills-selector">
-                  <button
-                    type="button"
-                    className={`split-pill ${!formData.split.isFullDebt ? 'active' : ''}`}
-                    onClick={() => handleSplitModeChange(false)}
+          {formData.split.enabled && (
+            <div className="tx-split-body">
+              <div className="tx-grid-2">
+                <div className="tx-field-group">
+                  <label className="tx-label">Split Mode</label>
+                  <select
+                    className="tx-input"
+                    value={formData.split.isFullDebt ? 'full' : 'split'}
+                    onChange={(e) => {
+                      const isFull = e.target.value === 'full';
+                      setFormData((prev) => ({
+                        ...prev,
+                        split: {
+                          ...prev.split,
+                          isFullDebt: isFull,
+                          owes: recalculateOwes(prev.amount, prev.split.totalPeople, isFull, prev.split.owes)
+                        }
+                      }));
+                    }}
                   >
-                    Split Evenly (Share Bill)
-                  </button>
-                  <button
-                    type="button"
-                    className={`split-pill ${formData.split.isFullDebt ? 'active' : ''}`}
-                    onClick={() => handleSplitModeChange(true)}
-                  >
-                    Full Debt (Lent Total)
-                  </button>
+                    <option value="split">Split Evenly</option>
+                    <option value="full">Paid Full for Friend (IOU)</option>
+                  </select>
                 </div>
-
-                {!formData.split.isFullDebt ? (
-                  <div className="split-fields">
-                    <div className="form-grid-row">
-                      <div className="form-col">
-                        <div className="col-label-bar">
-                          <label className="ui-label">Total People (Incl. You)</label>
-                        </div>
-                        <input
-                          type="number"
-                          min="2"
-                          className="ui-input"
-                          value={formData.split.totalPeople}
-                          onChange={e => handleTotalPeopleChange(e.target.value)}
-                        />
-                        {errors.totalPeople && <span className="field-error-msg">{errors.totalPeople}</span>}
-                      </div>
-                      <div className="form-col">
-                        <div className="col-label-bar">
-                          <label className="ui-label">Paid By</label>
-                        </div>
-                        <input
-                          type="text"
-                          className="ui-input"
-                          value={formData.split.paidBy}
-                          onChange={e => setFormData(p => ({ ...p, split: { ...p.split, paidBy: e.target.value } }))}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="borrowers-container">
-                      <span className="borrowers-heading">Individual Borrower Shares</span>
-                      <div className="borrowers-list">
-                        {formData.split.owes.map((owe, idx) => (
-                          <div key={idx} className="borrower-row">
-                            <input 
-                              type="text"
-                              placeholder={`Friend ${idx + 1} Name`}
-                              className="ui-input"
-                              value={owe.name}
-                              onChange={e => handleOwesChange(idx, 'name', e.target.value)}
-                            />
-                            <div className="borrower-amount-wrap">
-                              <span className="curr-tag">{currSymbol}</span>
-                              <input 
-                                type="number"
-                                placeholder="Amount"
-                                className="ui-input"
-                                value={owe.amount}
-                                onChange={e => handleOwesChange(idx, 'amount', e.target.value)}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                      {errors.splitAmounts && <span className="field-error-msg">{errors.splitAmounts}</span>}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="split-fields">
-                    <div className="form-grid-row">
-                      <div className="form-col">
-                        <div className="col-label-bar">
-                          <label className="ui-label">Lent To (Person Name)</label>
-                        </div>
-                        <input 
-                          type="text"
-                          placeholder="e.g. Rahul Sharma"
-                          className="ui-input"
-                          value={formData.split.owes[0]?.name || ''}
-                          onChange={e => handleOwesChange(0, 'name', e.target.value)}
-                        />
-                        {errors.splitName && <span className="field-error-msg">{errors.splitName}</span>}
-                      </div>
-                      <div className="form-col">
-                        <div className="col-label-bar">
-                          <label className="ui-label">Amount Lent ({currSymbol})</label>
-                        </div>
-                        <input 
-                          type="number"
-                          disabled
-                          className="ui-input disabled"
-                          value={formData.split.owes[0]?.amount || ''}
-                        />
-                        <small className="field-hint">Auto-linked to transaction amount</small>
-                      </div>
-                    </div>
+                {!formData.split.isFullDebt && (
+                  <div className="tx-field-group">
+                    <label className="tx-label">Total People</label>
+                    <input
+                      type="number"
+                      min="2"
+                      max="20"
+                      className="tx-input"
+                      value={formData.split.totalPeople}
+                      onChange={(e) => {
+                        const count = Math.max(2, Number(e.target.value) || 2);
+                        setFormData((prev) => ({
+                          ...prev,
+                          split: {
+                            ...prev.split,
+                            totalPeople: count,
+                            owes: recalculateOwes(prev.amount, count, false, prev.split.owes)
+                          }
+                        }));
+                      }}
+                    />
                   </div>
                 )}
               </div>
-            )}
-          </div>
-        )}
-      </div>
 
-      {/* Form Action Buttons Footer */}
-      <div className="form-actions-footer">
-        <button type="button" className="btn-cancel" onClick={onCancel}>
+              {formData.split.owes.map((owe, i) => (
+                <div key={i} className="tx-grid-2" style={{ marginTop: '8px' }}>
+                  <input
+                    type="text"
+                    className="tx-input"
+                    placeholder="Borrower name"
+                    value={owe.name}
+                    onChange={(e) => handleOweChange(i, 'name', e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="tx-input"
+                    placeholder="Share amount"
+                    value={owe.amount}
+                    onChange={(e) => handleOweChange(i, 'amount', e.target.value)}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Actions */}
+      <div className="tx-form-actions">
+        <button type="button" className="tx-btn-cancel" onClick={onCancel}>
           Cancel
         </button>
-        <button 
-          type="submit" 
-          className={`btn-submit ${formData.type === 'Debit' ? 'debit' : 'credit'}`}
-        >
-          {initialData?.id ? 'Update Transaction' : (formData.type === 'Debit' ? 'Save Expense' : 'Save Income')}
+        <button type="submit" className={`tx-btn-submit ${isIncome ? 'credit' : isTransfer ? 'transfer' : 'debit'}`}>
+          {initialData?.id
+            ? 'Save Changes'
+            : isTransfer
+              ? 'Record Transfer'
+              : isIncome
+                ? 'Save Income'
+                : 'Save Expense'}
         </button>
       </div>
     </form>

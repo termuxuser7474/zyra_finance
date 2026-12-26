@@ -1,35 +1,510 @@
 rules_version = '2';
 
+// ===============================================================
+// Assumed Data Model (Zyra Finance)
+// ===============================================================
+//
+// All user data is strictly isolated under /users/{userId}/...
+// No parent /users/{userId} document is required by the client.
+// Optional/future extension fields are allowed to avoid brittle
+// upgrades, while total document key counts, known field types,
+// string lengths, list sizes, and numeric bounds are enforced.
+//
+// Collection: /users/{userId}/transactions/{transactionId}
+// Required fields:
+//   - amount: number (> 0, <= 1000000000000)
+//   - type: string ('Debit' or 'Credit')
+//   - description: string (size 1..500)
+//   - category: string (size 0..100)
+// Optional fields (legacy + extended ledger):
+//   - id, transactionNumber, subCategory, paymentMode, appUsed,
+//     transactionNature, forWhom, settledTransactionId, txKind,
+//     accountId, fromAccountId, toAccountId, creditCardId,
+//     giftCardId, paymentAppId, paymentInstrument, billingCycle,
+//     merchant, bnplProvider, investmentId, billId, reminderId,
+//     notes: string | null
+//   - date, dueDate: string | timestamp | null
+//   - createdAt, updatedAt: number | timestamp | string | null
+//   - includeTime, bnplSettled: bool | null
+//   - settledOweIndex: number (>= 0) | null
+//   - split: map (<= 20 keys; optional owes list <= 50) | null
+//   - mixedSplit: map (<= 10 keys) | null
+//
+// Collection: /users/{userId}/preferences/{settingDoc}
+// Fields:
+//   - monthlyBudget: number (>= 0) | null (optional)
+//   - categoryBudgets: map (<= 100 keys) | null (optional)
+//   - currency, theme, defaultPaymentMode: string | null (optional)
+//   - Up to 100 top-level keys allowed for future settings docs.
+//
+// Collection: /users/{userId}/accounts/{accountId}
+// Required: name (string 1..120), accountType (string 1..64),
+//           openingBalance (number -1e12..1e12)
+// Optional: id, bankName, holderName, accountNumberMasked, ifscCode,
+//           color, notes, active (bool), isCash (bool),
+//           createdAt, updatedAt
+//
+// Collection: /users/{userId}/paymentApps/{appId}
+// Required: appName (string 1..120), linkedAccountId (string 0..128)
+// Optional: id, upiId, notes, color, isDefault (bool), active (bool),
+//           createdAt, updatedAt
+//
+// Collection: /users/{userId}/creditCards/{cardId}
+// Required: cardName (string 1..120), issuer (string 0..120),
+//           creditLimit (number 0..1e12)
+// Optional: id, cardNumberMasked, cardType, color, notes,
+//           openingOutstanding (>= 0), billingCycleDay (0..31),
+//           statementDate (0..31 or date), dueDateDay (0..31),
+//           minDuePercent (0..100), annualFee (>= 0), active (bool),
+//           createdAt, updatedAt
+//
+// Collection: /users/{userId}/bills/{billId}
+// Required: title (string 1..200), amount (number 0..1e12),
+//           status (string 1..64)
+// Optional: id, category, billingMonth, dueDate, paidDate, accountId,
+//           creditCardId, paymentAppId, transactionId, description,
+//           notes, createdAt, updatedAt
+//
+// Collection: /users/{userId}/reminders/{reminderId}
+// Required: title (string 1..200), amount (number 0..1e12),
+//           dueDate (string 0..64), status (string 1..64)
+// Optional: id, category, accountId, creditCardId, billId,
+//           recurrence, customDays (>= 0), description, notes,
+//           createdAt, updatedAt
+//
+// Collection: /users/{userId}/giftCards/{giftCardId}
+// Required: name (string 1..150), brand (string 0..120),
+//           initialValue (number 0..1e12)
+// Optional: id, cardNumberMasked, purchaseDate, expiryDate,
+//           accountId, creditCardId, status, color, notes,
+//           createdAt, updatedAt
+//
+// Collection: /users/{userId}/investments/{investmentId}
+// Required: name (string 1..150), category (string 1..64)
+// Optional: id, symbol, exchange, priceSource, investmentDate,
+//           maturityDate, accountId, notes, quantity (>= 0),
+//           avgPurchasePrice (>= 0), purchasePrice (>= 0),
+//           investedAmount (>= 0), currentPrice (>= 0),
+//           interestRate (>= 0), realizedPnL (number),
+//           createdAt, updatedAt
+//
+// Collection: /users/{userId}/statements/{statementId}
+// Required: creditCardId (string 1..128), periodLabel (string 1..150),
+//           totalAmount (number 0..1e12)
+// Optional: id, cardName, issuer, maskedNumber, startDate, endDate,
+//           generatedAt, status, notes, totalCharges (>= 0),
+//           totalPayments (>= 0), minimumDue (>= 0),
+//           minDuePercent (0..100), transactionCount (>= 0),
+//           charges (list <= 500), payments (list <= 500),
+//           transactions (list <= 500), createdAt, updatedAt
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper: Check if user is authenticated and owns the path
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
     function isOwner(userId) {
-      return request.auth != null && request.auth.uid == userId;
+      return isAuthenticated() && request.auth.uid == userId;
     }
 
-    // Helper: Validate transaction document schema
-    function isValidTransaction() {
-      return request.resource.data.amount is number
-        && request.resource.data.amount > 0
-        && (request.resource.data.type == 'Debit' || request.resource.data.type == 'Credit')
-        && request.resource.data.description is string
-        && request.resource.data.description.size() >= 1
-        && request.resource.data.description.size() <= 500
-        && request.resource.data.category is string;
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
     }
 
-    // User Transactions Collection
+    function uidUnchanged() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in resource.data)
+        || !('uid' in request.resource.data)
+        || request.resource.data.uid == resource.data.uid;
+    }
+
+    function createdAtNotModified() {
+      return !('createdAt' in resource.data)
+        || !('createdAt' in request.resource.data)
+        || request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedNumber(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || data[field] is bool;
+    }
+
+    function isOptionalBoundedNumber(data, field, minVal, maxVal) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalDateValue(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= 64)
+        || data[field] is timestamp;
+    }
+
+    function isOptionalAuditTime(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is number && data[field] >= 0)
+        || data[field] is timestamp
+        || (data[field] is string && data[field].size() <= 64);
+    }
+
+    function isOptionalList(data, field, maxSize) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isOptionalMap(data, field, maxKeys) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is map && data[field].keys().size() <= maxKeys);
+    }
+
+    function isValidSplit(data) {
+      return !('split' in data)
+        || data.split == null
+        || (data.split is map
+            && data.split.keys().size() <= 20
+            && isOptionalList(data.split, 'owes', 50));
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidTransaction(data) {
+      return data.keys().size() <= 80
+        && hasRequiredFields(data, ['amount', 'type', 'description', 'category'])
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 1000000000000
+        && (data.type == 'Debit' || data.type == 'Credit')
+        && isBoundedString(data.description, 1, 500)
+        && isBoundedString(data.category, 0, 100)
+        // Legacy optional fields
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'transactionNumber', 64)
+        && isOptionalString(data, 'subCategory', 120)
+        && isOptionalDateValue(data, 'date')
+        && isOptionalAuditTime(data, 'createdAt')
+        && isOptionalAuditTime(data, 'updatedAt')
+        && isOptionalBool(data, 'includeTime')
+        && isOptionalString(data, 'paymentMode', 64)
+        && isOptionalString(data, 'appUsed', 100)
+        && isOptionalString(data, 'transactionNature', 64)
+        && isOptionalString(data, 'forWhom', 64)
+        && isOptionalString(data, 'settledTransactionId', 128)
+        && isOptionalBoundedNumber(data, 'settledOweIndex', 0, 10000)
+        && isOptionalMap(data, 'mixedSplit', 10)
+        && isValidSplit(data)
+        // Extended ledger optional fields
+        && isOptionalString(data, 'txKind', 64)
+        && isOptionalString(data, 'accountId', 128)
+        && isOptionalString(data, 'fromAccountId', 128)
+        && isOptionalString(data, 'toAccountId', 128)
+        && isOptionalString(data, 'creditCardId', 128)
+        && isOptionalString(data, 'giftCardId', 128)
+        && isOptionalString(data, 'paymentAppId', 128)
+        && isOptionalString(data, 'paymentInstrument', 64)
+        && isOptionalString(data, 'billingCycle', 64)
+        && isOptionalDateValue(data, 'dueDate')
+        && isOptionalString(data, 'merchant', 200)
+        && isOptionalString(data, 'bnplProvider', 120)
+        && isOptionalBool(data, 'bnplSettled')
+        && isOptionalString(data, 'investmentId', 128)
+        && isOptionalString(data, 'billId', 128)
+        && isOptionalString(data, 'reminderId', 128)
+        && isOptionalString(data, 'notes', 1000);
+    }
+
+    function isValidPreferences(data) {
+      return data.keys().size() <= 100
+        && isOptionalBoundedNumber(data, 'monthlyBudget', 0, 1000000000000)
+        && isOptionalMap(data, 'categoryBudgets', 100)
+        && isOptionalString(data, 'currency', 16)
+        && isOptionalString(data, 'theme', 32)
+        && isOptionalString(data, 'defaultPaymentMode', 64);
+    }
+
+    function isValidAccount(data) {
+      return data.keys().size() <= 60
+        && hasRequiredFields(data, ['name', 'accountType', 'openingBalance'])
+        && isBoundedString(data.name, 1, 120)
+        && isBoundedString(data.accountType, 1, 64)
+        && isBoundedNumber(data.openingBalance, -1000000000000, 1000000000000)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'bankName', 120)
+        && isOptionalString(data, 'holderName', 120)
+        && isOptionalString(data, 'accountNumberMasked', 64)
+        && isOptionalString(data, 'ifscCode', 32)
+        && isOptionalString(data, 'color', 32)
+        && isOptionalString(data, 'notes', 1000)
+        && isOptionalBool(data, 'active')
+        && isOptionalBool(data, 'isCash')
+        && isOptionalAuditTime(data, 'createdAt')
+        && isOptionalAuditTime(data, 'updatedAt');
+    }
+
+    function isValidPaymentApp(data) {
+      return data.keys().size() <= 60
+        && hasRequiredFields(data, ['appName', 'linkedAccountId'])
+        && isBoundedString(data.appName, 1, 120)
+        && isBoundedString(data.linkedAccountId, 0, 128)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'upiId', 120)
+        && isOptionalString(data, 'color', 32)
+        && isOptionalString(data, 'notes', 1000)
+        && isOptionalBool(data, 'isDefault')
+        && isOptionalBool(data, 'active')
+        && isOptionalAuditTime(data, 'createdAt')
+        && isOptionalAuditTime(data, 'updatedAt');
+    }
+
+    function isValidCreditCard(data) {
+      return data.keys().size() <= 60
+        && hasRequiredFields(data, ['cardName', 'issuer', 'creditLimit'])
+        && isBoundedString(data.cardName, 1, 120)
+        && isBoundedString(data.issuer, 0, 120)
+        && isBoundedNumber(data.creditLimit, 0, 1000000000000)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'cardNumberMasked', 64)
+        && isOptionalString(data, 'cardType', 64)
+        && isOptionalString(data, 'color', 32)
+        && isOptionalString(data, 'notes', 1000)
+        && isOptionalBoundedNumber(data, 'openingOutstanding', 0, 1000000000000)
+        && isOptionalBoundedNumber(data, 'billingCycleDay', 0, 31)
+        && (isOptionalBoundedNumber(data, 'statementDate', 0, 31)
+            || isOptionalDateValue(data, 'statementDate'))
+        && isOptionalBoundedNumber(data, 'dueDateDay', 0, 31)
+        && isOptionalBoundedNumber(data, 'minDuePercent', 0, 100)
+        && isOptionalBoundedNumber(data, 'annualFee', 0, 100000000)
+        && isOptionalBool(data, 'active')
+        && isOptionalAuditTime(data, 'createdAt')
+        && isOptionalAuditTime(data, 'updatedAt');
+    }
+
+    function isValidBill(data) {
+      return data.keys().size() <= 60
+        && hasRequiredFields(data, ['title', 'amount', 'status'])
+        && isBoundedString(data.title, 1, 200)
+        && isBoundedNumber(data.amount, 0, 1000000000000)
+        && isBoundedString(data.status, 1, 64)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'category', 100)
+        && isOptionalString(data, 'billingMonth', 32)
+        && isOptionalDateValue(data, 'dueDate')
+        && isOptionalDateValue(data, 'paidDate')
+        && isOptionalString(data, 'accountId', 128)
+        && isOptionalString(data, 'creditCardId', 128)
+        && isOptionalString(data, 'paymentAppId', 128)
+        && isOptionalString(data, 'transactionId', 128)
+        && isOptionalString(data, 'description', 500)
+        && isOptionalString(data, 'notes', 1000)
+        && isOptionalAuditTime(data, 'createdAt')
+        && isOptionalAuditTime(data, 'updatedAt');
+    }
+
+    function isValidReminder(data) {
+      return data.keys().size() <= 60
+        && hasRequiredFields(data, ['title', 'amount', 'dueDate', 'status'])
+        && isBoundedString(data.title, 1, 200)
+        && isBoundedNumber(data.amount, 0, 1000000000000)
+        && isBoundedString(data.dueDate, 0, 64)
+        && isBoundedString(data.status, 1, 64)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'category', 100)
+        && isOptionalString(data, 'accountId', 128)
+        && isOptionalString(data, 'creditCardId', 128)
+        && isOptionalString(data, 'billId', 128)
+        && isOptionalString(data, 'recurrence', 64)
+        && isOptionalBoundedNumber(data, 'customDays', 0, 36500)
+        && isOptionalString(data, 'description', 500)
+        && isOptionalString(data, 'notes', 1000)
+        && isOptionalAuditTime(data, 'createdAt')
+        && isOptionalAuditTime(data, 'updatedAt');
+    }
+
+    function isValidGiftCard(data) {
+      return data.keys().size() <= 60
+        && hasRequiredFields(data, ['name', 'brand', 'initialValue'])
+        && isBoundedString(data.name, 1, 150)
+        && isBoundedString(data.brand, 0, 120)
+        && isBoundedNumber(data.initialValue, 0, 1000000000000)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'cardNumberMasked', 64)
+        && isOptionalDateValue(data, 'purchaseDate')
+        && isOptionalDateValue(data, 'expiryDate')
+        && isOptionalString(data, 'accountId', 128)
+        && isOptionalString(data, 'creditCardId', 128)
+        && isOptionalString(data, 'status', 64)
+        && isOptionalString(data, 'color', 32)
+        && isOptionalString(data, 'notes', 1000)
+        && isOptionalAuditTime(data, 'createdAt')
+        && isOptionalAuditTime(data, 'updatedAt');
+    }
+
+    function isValidInvestment(data) {
+      return data.keys().size() <= 60
+        && hasRequiredFields(data, ['name', 'category'])
+        && isBoundedString(data.name, 1, 150)
+        && isBoundedString(data.category, 1, 64)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'symbol', 64)
+        && isOptionalString(data, 'exchange', 64)
+        && isOptionalString(data, 'priceSource', 64)
+        && isOptionalDateValue(data, 'investmentDate')
+        && isOptionalDateValue(data, 'maturityDate')
+        && isOptionalString(data, 'accountId', 128)
+        && isOptionalString(data, 'notes', 1000)
+        && isOptionalBoundedNumber(data, 'quantity', 0, 1000000000000)
+        && isOptionalBoundedNumber(data, 'avgPurchasePrice', 0, 1000000000000)
+        && isOptionalBoundedNumber(data, 'purchasePrice', 0, 1000000000000)
+        && isOptionalBoundedNumber(data, 'investedAmount', 0, 1000000000000)
+        && isOptionalBoundedNumber(data, 'currentPrice', 0, 1000000000000)
+        && isOptionalBoundedNumber(data, 'interestRate', 0, 1000)
+        && isOptionalBoundedNumber(data, 'realizedPnL', -1000000000000, 1000000000000)
+        && isOptionalAuditTime(data, 'createdAt')
+        && isOptionalAuditTime(data, 'updatedAt');
+    }
+
+    function isValidStatement(data) {
+      return data.keys().size() <= 60
+        && hasRequiredFields(data, ['creditCardId', 'periodLabel', 'totalAmount'])
+        && isBoundedString(data.creditCardId, 1, 128)
+        && isBoundedString(data.periodLabel, 1, 150)
+        && isBoundedNumber(data.totalAmount, 0, 1000000000000)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'cardName', 120)
+        && isOptionalString(data, 'issuer', 120)
+        && isOptionalString(data, 'maskedNumber', 64)
+        && isOptionalDateValue(data, 'startDate')
+        && isOptionalDateValue(data, 'endDate')
+        && isOptionalDateValue(data, 'generatedAt')
+        && isOptionalString(data, 'status', 64)
+        && isOptionalString(data, 'notes', 1000)
+        && isOptionalBoundedNumber(data, 'totalCharges', 0, 1000000000000)
+        && isOptionalBoundedNumber(data, 'totalPayments', 0, 1000000000000)
+        && isOptionalBoundedNumber(data, 'minimumDue', 0, 1000000000000)
+        && isOptionalBoundedNumber(data, 'minDuePercent', 0, 100)
+        && isOptionalBoundedNumber(data, 'transactionCount', 0, 100000)
+        && isOptionalList(data, 'charges', 500)
+        && isOptionalList(data, 'payments', 500)
+        && isOptionalList(data, 'transactions', 500)
+        && isOptionalAuditTime(data, 'createdAt')
+        && isOptionalAuditTime(data, 'updatedAt');
+    }
+
+    // ===============================================================
+    // User-Scoped Collections (Owner-Only Isolation)
+    // ===============================================================
+
+    // Transactions (legacy + extended fields)
     match /users/{userId}/transactions/{transactionId} {
       allow read: if isOwner(userId);
-      allow create: if isOwner(userId) && isValidTransaction();
-      allow update: if isOwner(userId) && isValidTransaction();
+      allow create: if isOwner(userId) && uidUnchanged() && isValidTransaction(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidTransaction(request.resource.data);
       allow delete: if isOwner(userId);
     }
 
-    // User Preferences and Settings Collection
+    // Preferences and Settings
     match /users/{userId}/preferences/{settingDoc} {
-      allow read, write: if isOwner(userId);
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidPreferences(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && isValidPreferences(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Bank Accounts and Cash Wallet
+    match /users/{userId}/accounts/{accountId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidAccount(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidAccount(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Linked Payment Apps (UPI, Wallets)
+    match /users/{userId}/paymentApps/{appId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidPaymentApp(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidPaymentApp(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Credit Cards
+    match /users/{userId}/creditCards/{cardId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidCreditCard(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidCreditCard(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Bills
+    match /users/{userId}/bills/{billId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidBill(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidBill(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Reminders
+    match /users/{userId}/reminders/{reminderId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidReminder(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidReminder(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Gift Cards
+    match /users/{userId}/giftCards/{giftCardId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidGiftCard(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidGiftCard(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Investments
+    match /users/{userId}/investments/{investmentId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidInvestment(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidInvestment(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Credit Card Statements
+    match /users/{userId}/statements/{statementId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidStatement(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidStatement(request.resource.data);
+      allow delete: if isOwner(userId);
     }
 
     // Default Deny All Other Paths

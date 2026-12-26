@@ -1,21 +1,21 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { 
-  Moon, 
-  Sun, 
-  Bell, 
-  User as UserIcon, 
-  Settings, 
-  AlertTriangle, 
-  CheckCircle2, 
+import {
+  Moon,
+  Sun,
+  Bell,
+  User as UserIcon,
+  Settings,
+  AlertTriangle,
+  CheckCircle2,
   ArrowRight,
   Sparkles,
   Calendar,
   LogOut,
-  Cloud,
-  CloudOff,
   LogIn,
-  ShieldCheck
+  ShieldCheck,
+  Clock,
+  Gift
 } from 'lucide-react';
 import { useFinance } from '../../context/FinanceContext';
 import { useAuth } from '../../context/AuthContext';
@@ -25,27 +25,51 @@ import './Header.css';
 
 const PAGE_METADATA = {
   '/dashboard': {
-    title: 'Dashboard Overview',
-    subtitle: 'Real-time overview of your balances, cash flow, and debts.'
+    title: 'Financial Overview',
+    subtitle: 'Consolidated net worth, bank accounts, cash, cards, investments & dues.'
   },
   '/transactions': {
     title: 'Transaction Ledger',
-    subtitle: 'Track, categorize, and filter all income and expenses.'
+    subtitle: 'Track every income, expense, transfer, card charge, and split with exact decimals.'
+  },
+  '/accounts': {
+    title: 'Accounts & Cash Wallet',
+    subtitle: 'Manage bank accounts, cash wallet, balances, and internal transfers.'
+  },
+  '/payment-methods': {
+    title: 'Payment Methods',
+    subtitle: 'Link UPI & payment apps directly to their underlying bank accounts.'
+  },
+  '/credit-cards': {
+    title: 'Credit Cards & Statements',
+    subtitle: 'Track limits, credit utilization, repayments, and generate monthly statements.'
+  },
+  '/bills': {
+    title: 'Bills & Reminders',
+    subtitle: 'Upcoming dues, recurring payment reminders, and historical billing records.'
+  },
+  '/gift-cards': {
+    title: 'Gift Cards',
+    subtitle: 'Track voucher balances, spending history, and expiry dates.'
+  },
+  '/investments': {
+    title: 'Investment Portfolio',
+    subtitle: 'Track stocks, mutual funds, ETFs, FDs, and gold with manual price updates.'
   },
   '/analytics': {
     title: 'Financial Intelligence',
-    subtitle: 'Deep visual analytics, category breakdown, and spending pacing.'
+    subtitle: 'Account-wise spending, net worth trend, cash vs digital, and category breakdowns.'
   },
   '/settings': {
     title: 'System Preferences',
-    subtitle: 'Configure currency, monthly budgets, and data management.'
+    subtitle: 'Configure currency, budgets, backups, and portfolio management.'
   }
 };
 
 const Header = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { transactions, settings, getMonthlyDebits } = useFinance();
+  const { settings, getMonthlyDebits, receivablesSummary, reminderStats, giftCardSummary } = useFinance();
   const { user, logout } = useAuth();
 
   const [isDark, setIsDark] = useState(() => {
@@ -59,7 +83,6 @@ const Header = () => {
   const profileDropdownRef = useRef(null);
   const notifRef = useRef(null);
 
-  // Close dropdowns when clicking outside
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (profileDropdownRef.current && !profileDropdownRef.current.contains(event.target)) {
@@ -85,64 +108,85 @@ const Header = () => {
     }
   };
 
-  // Compute active notifications
+  // In-app notifications (overdue reminders, due-soon reminders, budget, splits, expiring gift cards)
   const notifications = useMemo(() => {
     const items = [];
     const currSymbol = settings?.currency || '₹';
-    const budget = settings?.monthlyBudget || 0;
+    const budget = Number(settings?.monthlyBudget) || 0;
     const monthlyDebits = getMonthlyDebits();
 
-    // 1. Budget Alerts
+    if (reminderStats?.overdue?.length > 0) {
+      items.push({
+        id: 'rem-overdue',
+        type: 'danger',
+        icon: 'alert',
+        title: `${reminderStats.overdue.length} Overdue Payment${reminderStats.overdue.length > 1 ? 's' : ''}`,
+        message: reminderStats.overdue.map((r) => r.title).slice(0, 2).join(', '),
+        action: () => navigate('/bills')
+      });
+    }
+
+    if (reminderStats?.dueSoon?.length > 0) {
+      items.push({
+        id: 'rem-duesoon',
+        type: 'warning',
+        icon: 'clock',
+        title: `${reminderStats.dueSoon.length} Payment${reminderStats.dueSoon.length > 1 ? 's' : ''} Due Soon`,
+        message: `Next: ${reminderStats.dueSoon[0].title} (${formatCurrency(reminderStats.dueSoon[0].amount, currSymbol)})`,
+        action: () => navigate('/bills')
+      });
+    }
+
     if (budget > 0) {
       if (monthlyDebits > budget) {
         items.push({
           id: 'budget-exceeded',
           type: 'danger',
-          title: 'Budget Exceeded',
-          message: `You have spent ${formatCurrency(monthlyDebits, currSymbol)}, exceeding your ${formatCurrency(budget, currSymbol)} limit!`,
+          icon: 'alert',
+          title: 'Monthly Budget Exceeded',
+          message: `Spent ${formatCurrency(monthlyDebits, currSymbol)} vs ${formatCurrency(budget, currSymbol)} limit.`,
           action: () => navigate('/settings')
         });
       } else if (monthlyDebits >= budget * 0.8) {
         items.push({
           id: 'budget-warning',
           type: 'warning',
+          icon: 'alert',
           title: 'Budget Near Limit',
-          message: `You've used ${((monthlyDebits / budget) * 100).toFixed(0)}% of your monthly limit.`,
+          message: `${((monthlyDebits / budget) * 100).toFixed(0)}% of your monthly budget used.`,
           action: () => navigate('/dashboard')
         });
       }
     }
 
-    // 2. Pending Debts to Collect
-    let totalPendingAmount = 0;
-    let pendingCount = 0;
-    transactions.forEach(tx => {
-      if (tx.type === 'Debit' && tx.split?.enabled && Array.isArray(tx.split.owes)) {
-        tx.split.owes.forEach(owe => {
-          if (!owe.settled && Number(owe.amount) > 0) {
-            totalPendingAmount += Number(owe.amount);
-            pendingCount += 1;
-          }
-        });
-      }
-    });
+    if (giftCardSummary?.expiringSoonCount > 0) {
+      items.push({
+        id: 'gc-expiring',
+        type: 'warning',
+        icon: 'gift',
+        title: `${giftCardSummary.expiringSoonCount} Gift Card${giftCardSummary.expiringSoonCount > 1 ? 's' : ''} Expiring Soon`,
+        message: 'Check balances before expiry dates.',
+        action: () => navigate('/gift-cards')
+      });
+    }
 
-    if (pendingCount > 0) {
+    if (receivablesSummary?.list?.length > 0) {
       items.push({
         id: 'pending-debts',
         type: 'info',
-        title: `${pendingCount} Pending Split${pendingCount > 1 ? 's' : ''}`,
-        message: `You are owed a total of ${formatCurrency(totalPendingAmount, currSymbol)} by friends.`,
+        icon: 'sparkle',
+        title: `${receivablesSummary.list.length} Pending Split${receivablesSummary.list.length > 1 ? 's' : ''}`,
+        message: `Total receivable: ${formatCurrency(receivablesSummary.totalReceivable, currSymbol)}.`,
         action: () => navigate('/dashboard')
       });
     }
 
     return items;
-  }, [transactions, settings, getMonthlyDebits, navigate]);
+  }, [settings, getMonthlyDebits, receivablesSummary, reminderStats, giftCardSummary, navigate]);
 
   const activeMeta = PAGE_METADATA[location.pathname] || {
-    title: 'FinFlow Manager',
-    subtitle: 'Intelligent personal finance & wealth management'
+    title: 'Zyra Finance',
+    subtitle: 'Personal finance & wealth management platform'
   };
 
   const formattedToday = useMemo(() => {
@@ -167,22 +211,20 @@ const Header = () => {
       </div>
 
       <div className="header-actions">
-        {/* Theme Toggle */}
         <button
           className="icon-btn"
           onClick={toggleTheme}
-          title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+          title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           aria-label="Toggle theme"
         >
           {isDark ? <Sun size={18} className="theme-icon" /> : <Moon size={18} className="theme-icon" />}
         </button>
 
-        {/* Notifications Dropdown */}
         <div className="header-dropdown-container" ref={notifRef}>
-          <button 
+          <button
             className={`icon-btn ${showNotifications ? 'active' : ''}`}
-            onClick={() => setShowNotifications(prev => !prev)}
-            title="Notifications & Alerts"
+            onClick={() => setShowNotifications((prev) => !prev)}
+            title="In-App Notifications & Reminders"
             aria-label="Notifications"
           >
             <Bell size={18} />
@@ -192,14 +234,14 @@ const Header = () => {
           {showNotifications && (
             <div className="notifications-popover animation-slide-down">
               <div className="notif-header">
-                <h4>Notifications</h4>
+                <h4>In-App Alerts</h4>
                 <span className="notif-count-pill">{notifications.length} Active</span>
               </div>
               <div className="notif-list">
                 {notifications.length > 0 ? (
-                  notifications.map(item => (
-                    <div 
-                      key={item.id} 
+                  notifications.map((item) => (
+                    <div
+                      key={item.id}
                       className={`notif-item type-${item.type}`}
                       onClick={() => {
                         setShowNotifications(false);
@@ -207,7 +249,11 @@ const Header = () => {
                       }}
                     >
                       <div className="notif-icon-col">
-                        {item.type === 'danger' || item.type === 'warning' ? (
+                        {item.icon === 'clock' ? (
+                          <Clock size={16} />
+                        ) : item.icon === 'gift' ? (
+                          <Gift size={16} />
+                        ) : item.icon === 'alert' ? (
                           <AlertTriangle size={16} />
                         ) : (
                           <Sparkles size={16} />
@@ -223,7 +269,7 @@ const Header = () => {
                 ) : (
                   <div className="notif-empty">
                     <CheckCircle2 size={24} color="var(--success)" />
-                    <p>All caught up! No active warnings.</p>
+                    <p>All caught up! No active alerts.</p>
                   </div>
                 )}
               </div>
@@ -231,11 +277,10 @@ const Header = () => {
           )}
         </div>
 
-        {/* User Profile */}
         <div className="header-dropdown-container" ref={profileDropdownRef}>
-          <div 
-            className="user-profile-chip" 
-            onClick={() => setShowProfileDropdown(prev => !prev)}
+          <div
+            className="user-profile-chip"
+            onClick={() => setShowProfileDropdown((prev) => !prev)}
           >
             <div className={`avatar-chip ${user ? 'signed-in' : ''}`}>
               {user?.photoURL ? (
@@ -269,26 +314,26 @@ const Header = () => {
                 </p>
               </div>
               <div className="profile-dropdown-divider"></div>
-              
+
               {!user && (
-                <button 
-                  className="dropdown-menu-item signin-item" 
+                <button
+                  className="dropdown-menu-item signin-item"
                   onClick={() => { setShowProfileDropdown(false); setShowAuthModal(true); }}
                 >
                   <LogIn size={15} /> <span>Open Account / Sign In</span>
                 </button>
               )}
-              
-              <button 
-                className="dropdown-menu-item" 
+
+              <button
+                className="dropdown-menu-item"
                 onClick={() => { setShowProfileDropdown(false); navigate('/settings'); }}
               >
                 <Settings size={15} /> <span>Settings & Budgets</span>
               </button>
-              
+
               {user && (
-                <button 
-                  className="dropdown-menu-item logout-item" 
+                <button
+                  className="dropdown-menu-item logout-item"
                   onClick={() => { setShowProfileDropdown(false); logout(); }}
                 >
                   <LogOut size={15} /> <span>Sign Out</span>

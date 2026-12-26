@@ -5,12 +5,12 @@ import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
 import { useFinance } from '../context/FinanceContext';
 import { useToast } from '../context/ToastContext';
-import { 
-  Sliders, 
-  Sparkles, 
-  Download, 
-  Upload, 
-  Trash2, 
+import {
+  Sliders,
+  Sparkles,
+  Download,
+  Upload,
+  Trash2,
   RefreshCw,
   ShieldCheck,
   CheckCircle2
@@ -18,13 +18,21 @@ import {
 import './Settings.css';
 
 const Settings = () => {
-  const { 
-    settings, 
-    updateSettings, 
-    transactions, 
-    loadDemoData, 
-    clearAllData, 
-    importData 
+  const {
+    settings,
+    updateSettings,
+    transactions,
+    accounts,
+    paymentApps,
+    creditCards,
+    bills,
+    reminders,
+    giftCards,
+    investments,
+    statements,
+    loadDemoData,
+    clearAllData,
+    importData
   } = useFinance();
   const { addToast } = useToast();
 
@@ -40,7 +48,7 @@ const Settings = () => {
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   const handleChange = (field, value) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
+    setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
   const handleSave = (e) => {
@@ -62,27 +70,35 @@ const Settings = () => {
   const handleLoadDemo = async () => {
     try {
       await loadDemoData();
-      addToast('Starter executive portfolio initialized!', 'success');
+      addToast('Starter portfolio initialized across all modules!', 'success');
     } catch {
-      addToast('Failed to load portfolio.', 'error');
+      addToast('Failed to load starter portfolio.', 'error');
     }
   };
 
   const handleExportJSON = () => {
     const backup = {
-      version: '2.0',
+      version: '3.0',
       exportedAt: new Date().toISOString(),
       settings,
-      transactions
+      transactions,
+      accounts,
+      paymentApps,
+      creditCards,
+      bills,
+      reminders,
+      giftCards,
+      investments,
+      statements
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `finflow_backup_${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `zyra_backup_${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    addToast('Data backup exported as JSON.', 'success');
+    addToast('Complete Zyra backup exported as JSON.', 'success');
   };
 
   const handleImportJSON = (e) => {
@@ -90,60 +106,50 @@ const Settings = () => {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
         const parsed = JSON.parse(event.target.result);
-        if (Array.isArray(parsed.transactions)) {
-          importData(parsed.transactions);
-          if (parsed.settings) updateSettings(parsed.settings);
-          addToast(`Imported ${parsed.transactions.length} records!`, 'success');
-        } else if (Array.isArray(parsed)) {
-          importData(parsed);
-          addToast(`Imported ${parsed.length} records!`, 'success');
+        if (Array.isArray(parsed.transactions) || Array.isArray(parsed)) {
+          await importData(parsed);
+          const count = Array.isArray(parsed) ? parsed.length : parsed.transactions.length;
+          addToast(`Imported ${count} transactions and linked modules!`, 'success');
         } else {
-          addToast('Unrecognized file structure.', 'error');
+          addToast('Invalid backup JSON format.', 'error');
         }
       } catch (err) {
         console.error(err);
-        addToast('Failed to parse JSON file.', 'error');
+        addToast('Failed to read backup file.', 'error');
       }
     };
     reader.readAsText(file);
     e.target.value = '';
   };
 
-  const handleConfirmClear = () => {
-    clearAllData();
+  const handleClearConfirm = async () => {
+    await clearAllData();
     setConfirmClearOpen(false);
     addToast('All financial records cleared.', 'info');
   };
 
   return (
     <div className="settings-page animation-fade-in">
-      <div className="settings-header-toolbar">
-        <div>
-          <h2 className="page-heading">Settings & Configuration</h2>
-          <p className="page-subheading">Customize budget controls, currencies, and data lifecycle</p>
-        </div>
-      </div>
-
       <div className="settings-grid">
-        {/* Preferences Form */}
+        {/* Financial Preferences Card */}
         <Card className="settings-card" noPadding>
-          <div className="settings-card-header">
-            <div className="header-icon-box">
-              <Sliders size={18} />
+          <div className="card-header-padded">
+            <div className="header-icon-box primary">
+              <Sliders size={20} />
             </div>
             <div>
-              <h3 className="card-heading">Financial Parameters</h3>
-              <p className="card-subheading">Control monthly thresholds and display preferences</p>
+              <h3 className="card-heading">Budgets &amp; Preferences</h3>
+              <p className="card-subheading">Set spending limits, currency, and theme</p>
             </div>
           </div>
 
           <form onSubmit={handleSave} className="settings-form-body">
             <h4 className="settings-section-title">Budget Limits</h4>
             <div className="input-row">
-              <Input 
+              <Input
                 label={`Overall Monthly Budget (${formData.currency})`}
                 type="number"
                 value={formData.monthlyBudget}
@@ -154,7 +160,7 @@ const Settings = () => {
             </div>
 
             <div className="input-row">
-              <Input 
+              <Input
                 label={`Food & Dining Cap (${formData.currency})`}
                 type="number"
                 value={formData.foodBudget}
@@ -162,7 +168,7 @@ const Settings = () => {
                 placeholder="e.g. 12000"
                 style={{ flex: 1 }}
               />
-              <Input 
+              <Input
                 label={`Shopping Cap (${formData.currency})`}
                 type="number"
                 value={formData.shoppingBudget}
@@ -172,9 +178,9 @@ const Settings = () => {
               />
             </div>
 
-            <h4 className="settings-section-title" style={{ marginTop: '1.25rem' }}>Localization & Appearance</h4>
+            <h4 className="settings-section-title" style={{ marginTop: '1.25rem' }}>Localization &amp; Appearance</h4>
             <div className="input-row">
-              <Input 
+              <Input
                 label="Currency Symbol"
                 type="select"
                 value={formData.currency}
@@ -190,37 +196,38 @@ const Settings = () => {
                 ]}
                 style={{ flex: 1 }}
               />
-              
-              <Input 
-                label="Theme Mode"
+
+              <Input
+                label="Default Theme"
                 type="select"
                 value={formData.theme}
                 onChange={(e) => handleChange('theme', e.target.value)}
                 options={[
-                  { label: 'Light Mode (Clean Crisp)', value: 'light' },
-                  { label: 'Dark Mode (Fintech Slate)', value: 'dark' },
+                  { label: 'Light Mode', value: 'light' },
+                  { label: 'Dark Mode', value: 'dark' }
                 ]}
                 style={{ flex: 1 }}
               />
             </div>
 
-            <div className="settings-form-actions">
-              <Button type="submit" variant="primary">
-                Save Preferences
+            <div style={{ marginTop: '1.5rem', display: 'flex', justifyContent: 'flex-end' }}>
+              <Button type="submit">
+                <CheckCircle2 size={16} />
+                <span>Save Preferences</span>
               </Button>
             </div>
           </form>
         </Card>
 
-        {/* Data Management & Backup Card */}
+        {/* Data Management Card */}
         <Card className="settings-card" noPadding>
-          <div className="settings-card-header">
+          <div className="card-header-padded">
             <div className="header-icon-box success">
-              <ShieldCheck size={18} />
+              <Sparkles size={20} />
             </div>
             <div>
-              <h3 className="card-heading">Data Lifecycle & Backups</h3>
-              <p className="card-subheading">Export, restore, or populate sample portfolios</p>
+              <h3 className="card-heading">Data &amp; Backups</h3>
+              <p className="card-subheading">Export, restore, or reset all modules safely</p>
             </div>
           </div>
 
@@ -228,7 +235,7 @@ const Settings = () => {
             <div className="data-action-row">
               <div className="action-meta">
                 <span className="action-title">Starter Portfolio</span>
-                <span className="action-desc">Populate ledger with realistic salary, investment dividends, and bill splits</span>
+                <span className="action-desc">Populate bank accounts, UPI links, cards, gift cards, reminders &amp; ledger</span>
               </div>
               <Button variant="secondary" onClick={handleLoadDemo}>
                 <RefreshCw size={15} />
@@ -238,8 +245,8 @@ const Settings = () => {
 
             <div className="data-action-row">
               <div className="action-meta">
-                <span className="action-title">Backup as JSON</span>
-                <span className="action-desc">Download complete database snapshot to your device</span>
+                <span className="action-title">Backup as JSON (v3)</span>
+                <span className="action-desc">Includes transactions, accounts, cards, bills, reminders, vouchers &amp; investments</span>
               </div>
               <Button variant="secondary" onClick={handleExportJSON}>
                 <Download size={15} />
@@ -250,16 +257,16 @@ const Settings = () => {
             <div className="data-action-row">
               <div className="action-meta">
                 <span className="action-title">Restore from JSON</span>
-                <span className="action-desc">Import previously exported ledger files</span>
+                <span className="action-desc">Import Zyra backups (syncs to your encrypted ledger when signed in)</span>
               </div>
               <label className="ui-button variant-secondary" style={{ cursor: 'pointer', margin: 0 }}>
                 <Upload size={15} />
                 <span>Import JSON</span>
-                <input 
-                  type="file" 
-                  accept=".json" 
-                  style={{ display: 'none' }} 
-                  onChange={handleImportJSON} 
+                <input
+                  type="file"
+                  accept=".json"
+                  style={{ display: 'none' }}
+                  onChange={handleImportJSON}
                 />
               </label>
             </div>
@@ -267,29 +274,34 @@ const Settings = () => {
             <div className="data-action-row danger-zone">
               <div className="action-meta">
                 <span className="action-title text-danger">Reset All Records</span>
-                <span className="action-desc">Permanently wipe all transactions from local storage</span>
+                <span className="action-desc">Permanently wipe all financial records across every module</span>
               </div>
               <Button variant="danger" onClick={() => setConfirmClearOpen(true)}>
                 <Trash2 size={15} />
                 <span>Clear All</span>
               </Button>
             </div>
+
+            <div className="module-notice" style={{ marginTop: '0.5rem' }}>
+              <ShieldCheck size={15} color="var(--success)" />
+              <span>Your existing records are strictly isolated per authenticated user UID and never overwritten during upgrades.</span>
+            </div>
           </div>
         </Card>
       </div>
 
-      {/* Confirmation Modal for Clearing Data */}
+      {/* Confirm Clear Modal */}
       <Modal
         isOpen={confirmClearOpen}
         onClose={() => setConfirmClearOpen(false)}
-        title="Confirm Data Reset"
+        title="Confirm Complete Reset"
       >
-        <div style={{ marginBottom: '16px', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-          Are you sure you want to delete all recorded transactions? This action will completely erase your ledger on this device.
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+        <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+          This will permanently delete all transactions, accounts, cards, bills, reminders, gift cards, and investments in this workspace. Consider exporting a JSON backup first.
+        </p>
+        <div className="module-form-actions">
           <Button variant="secondary" onClick={() => setConfirmClearOpen(false)}>Cancel</Button>
-          <Button variant="danger" onClick={handleConfirmClear}>Yes, Clear All Data</Button>
+          <Button variant="danger" onClick={handleClearConfirm}>Yes, Wipe Everything</Button>
         </div>
       </Modal>
     </div>

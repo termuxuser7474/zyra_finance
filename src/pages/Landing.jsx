@@ -41,7 +41,7 @@ const Landing = () => {
         <div className="landing-nav-inner">
           <div className="landing-logo" onClick={() => navigate('/')}>
             <BrandLogoMark size={34} />
-            <span className="landing-logo-text">Zyra<span className="logo-accent">.</span></span>
+            <span className="landing-logo-text">Zyra</span>
           </div>
 
           <div className="landing-nav-links">

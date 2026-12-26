@@ -1,55 +1,78 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Filter, Trash2, Edit2, ChevronDown, ChevronUp, X, Eye } from 'lucide-react';
+import { Search, Filter, Trash2, Edit2, ChevronDown, ChevronUp, X, Eye, ArrowLeftRight, CreditCard, Gift, Landmark, Wallet } from 'lucide-react';
 import Card from '../ui/Card';
 import Input from '../ui/Input';
 import Button from '../ui/Button';
 import Modal from '../ui/Modal';
+import { useFinance } from '../../context/FinanceContext';
 import { formatCurrency, formatDate, formatTime, sortByRecent } from '../../utils/helpers';
+import { classifyTransaction, getTransactionSourceLabel } from '../../utils/financeEngine';
 import { CategoryIcon } from '../../utils/categoryIcons';
 import './TransactionList.css';
 
-const CATEGORIES = ['All', 'Food', 'Travel', 'Shopping', 'Bills', 'Health', 'Entertainment', 'Salary', 'Investment', 'Other'];
-const PAYMENT_MODES = ['All', 'Cash', 'UPI', 'Credit Card', 'Debit Card', 'Net Banking'];
+const CATEGORIES = ['All', 'Food', 'Travel', 'Shopping', 'Bills', 'Health', 'Entertainment', 'Salary', 'Freelance', 'Business', 'Investment', 'Gift', 'Other'];
+const PAYMENT_MODES = ['All', 'Cash', 'UPI', 'Credit Card', 'Debit Card', 'Net Banking', 'Gift Card', 'BNPL'];
 
 const TransactionList = ({ transactions, onDelete, onEdit }) => {
+  const { accounts, creditCards, giftCards, paymentApps, settings } = useFinance();
+  const currSymbol = settings?.currency || '₹';
+
   const [searchTerm, setSearchTerm] = useState('');
   const [showFilters, setShowFilters] = useState(false);
-  const [quickFilter, setQuickFilter] = useState('all'); // all | debit | credit | split | lent
+  const [quickFilter, setQuickFilter] = useState('all'); // all | debit | credit | transfer | card | gift_card | split
 
   const [filters, setFilters] = useState({
     category: 'All',
     paymentMode: 'All',
+    accountFilter: 'All',
     startDate: '',
     endDate: ''
   });
 
-  // Inspection Modal for viewing full receipt
   const [inspectTx, setInspectTx] = useState(null);
 
+  const sourceCtx = useMemo(
+    () => ({ accounts, creditCards, giftCards, paymentApps }),
+    [accounts, creditCards, giftCards, paymentApps]
+  );
+
   const filteredTransactions = useMemo(() => {
-    const list = transactions.filter(tx => {
-      // Search
+    const list = transactions.filter((tx) => {
+      const info = classifyTransaction(tx);
+      const sourceLabel = getTransactionSourceLabel(tx, sourceCtx).toLowerCase();
       const searchLower = searchTerm.toLowerCase();
-      const matchesSearch = 
+      const matchesSearch =
         (tx.description || '').toLowerCase().includes(searchLower) ||
         (tx.category || '').toLowerCase().includes(searchLower) ||
-        (tx.transactionNumber || '').toLowerCase().includes(searchLower);
-      
+        (tx.merchant || '').toLowerCase().includes(searchLower) ||
+        (tx.transactionNumber || '').toLowerCase().includes(searchLower) ||
+        sourceLabel.includes(searchLower);
+
       if (!matchesSearch) return false;
 
-      // Quick Filter Pills
-      if (quickFilter === 'debit' && tx.type !== 'Debit') return false;
-      if (quickFilter === 'credit' && tx.type !== 'Credit') return false;
-      if (quickFilter === 'split' && (!tx.split?.enabled || tx.split?.isFullDebt)) return false;
-      if (quickFilter === 'lent' && (!tx.split?.enabled || !tx.split?.isFullDebt)) return false;
+      if (quickFilter === 'debit' && !info.isExpense) return false;
+      if (quickFilter === 'credit' && !info.isIncome) return false;
+      if (quickFilter === 'transfer' && !info.isTransfer && !info.isCreditPayment) return false;
+      if (quickFilter === 'card' && info.paymentInstrument !== 'credit_card' && !tx.creditCardId) return false;
+      if (quickFilter === 'gift_card' && info.paymentInstrument !== 'gift_card' && !tx.giftCardId) return false;
+      if (quickFilter === 'split' && !tx.split?.enabled) return false;
 
-      // Category Filter
       if (filters.category !== 'All' && tx.category !== filters.category) return false;
-      
-      // Payment Mode
       if (filters.paymentMode !== 'All' && tx.paymentMode !== filters.paymentMode) return false;
 
-      // Date Range
+      if (filters.accountFilter !== 'All') {
+        const [kind, id] = filters.accountFilter.split(':');
+        if (kind === 'acc') {
+          if (tx.accountId !== id && tx.fromAccountId !== id && tx.toAccountId !== id) return false;
+        } else if (kind === 'card') {
+          if (tx.creditCardId !== id) return false;
+        } else if (kind === 'gc') {
+          if (tx.giftCardId !== id) return false;
+        } else if (kind === 'app') {
+          if (tx.paymentAppId !== id) return false;
+        }
+      }
+
       if (filters.startDate) {
         if (new Date(tx.date) < new Date(filters.startDate)) return false;
       }
@@ -63,16 +86,16 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
     });
 
     return sortByRecent(list);
-  }, [transactions, searchTerm, quickFilter, filters]);
+  }, [transactions, searchTerm, quickFilter, filters, sourceCtx]);
 
-  // Aggregate stats for filtered items
+  // Aggregate true stats for filtered items (excluding internal transfers & CC settlements)
   const summaryStats = useMemo(() => {
     let inflow = 0;
     let outflow = 0;
-    filteredTransactions.forEach(tx => {
-      const amt = Number(tx.amount) || 0;
-      if (tx.type === 'Credit') inflow += amt;
-      else outflow += amt;
+    filteredTransactions.forEach((tx) => {
+      const info = classifyTransaction(tx);
+      if (info.isIncome) inflow += Number(tx.amount) || 0;
+      else if (info.isExpense) outflow += Number(tx.amount) || 0;
     });
     return {
       count: filteredTransactions.length,
@@ -83,13 +106,14 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
   }, [filteredTransactions]);
 
   const handleFilterChange = (field, value) => {
-    setFilters(prev => ({ ...prev, [field]: value }));
+    setFilters((prev) => ({ ...prev, [field]: value }));
   };
 
   const clearFilters = () => {
     setFilters({
       category: 'All',
       paymentMode: 'All',
+      accountFilter: 'All',
       startDate: '',
       endDate: ''
     });
@@ -97,301 +121,304 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
     setQuickFilter('all');
   };
 
-  const hasActiveFilters = searchTerm || quickFilter !== 'all' || filters.category !== 'All' || filters.paymentMode !== 'All' || filters.startDate || filters.endDate;
+  const hasActiveFilters =
+    searchTerm ||
+    quickFilter !== 'all' ||
+    filters.category !== 'All' ||
+    filters.paymentMode !== 'All' ||
+    filters.accountFilter !== 'All' ||
+    filters.startDate ||
+    filters.endDate;
+
+  const renderSourceBadge = (tx) => {
+    const info = classifyTransaction(tx);
+    const label = getTransactionSourceLabel(tx, sourceCtx);
+    let icon = <Landmark size={11} />;
+    let cls = 'neutral';
+
+    if (info.isTransfer) { icon = <ArrowLeftRight size={11} />; cls = 'primary'; }
+    else if (info.isCreditPayment) { icon = <CreditCard size={11} />; cls = 'info'; }
+    else if (info.paymentInstrument === 'credit_card') { icon = <CreditCard size={11} />; cls = 'warning'; }
+    else if (info.paymentInstrument === 'gift_card') { icon = <Gift size={11} />; cls = 'primary'; }
+    else if (info.paymentInstrument === 'cash') { icon = <Wallet size={11} />; cls = 'success'; }
+
+    return (
+      <span className={`status-pill ${cls}`} style={{ fontSize: '0.68rem', gap: '4px' }}>
+        {icon}
+        <span>{label}</span>
+      </span>
+    );
+  };
 
   return (
-    <div className="transaction-list-container">
-      {/* Top Filter & Search Card */}
-      <Card className="filter-card">
-        <div className="search-bar-row">
-          <div className="search-input-wrapper">
-            <Search className="search-icon" size={17} />
-            <input 
-              type="text" 
-              className="search-input" 
-              placeholder="Search description, category, or TX ref..." 
+    <div className="transaction-list-wrapper">
+      {/* Toolbar */}
+      <div className="list-toolbar-card">
+        <div className="search-row">
+          <div className="search-input-wrap">
+            <Search size={16} className="search-icon" />
+            <input
+              type="text"
+              placeholder="Search description, merchant, account, or TX ID..."
               value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="search-input-field"
             />
             {searchTerm && (
-              <button className="clear-search-btn" onClick={() => setSearchTerm('')}>
-                <X size={15} />
+              <button className="search-clear-btn" onClick={() => setSearchTerm('')} aria-label="Clear search">
+                <X size={14} />
               </button>
             )}
           </div>
-          <Button 
-            variant="secondary" 
-            onClick={() => setShowFilters(!showFilters)}
-            className="toggle-filters-btn"
-          >
-            <Filter size={16} />
-            <span>More Filters</span>
-            {showFilters ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-          </Button>
-        </div>
 
-        {/* Quick Filter Chips */}
-        <div className="quick-filter-chips">
-          <button 
-            className={`chip-btn ${quickFilter === 'all' ? 'active' : ''}`}
-            onClick={() => setQuickFilter('all')}
+          <button
+            className={`filter-toggle-btn ${showFilters ? 'active' : ''}`}
+            onClick={() => setShowFilters((prev) => !prev)}
           >
-            All ({transactions.length})
+            <Filter size={15} />
+            <span>Filters</span>
+            {showFilters ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           </button>
-          <button 
-            className={`chip-btn ${quickFilter === 'debit' ? 'active' : ''}`}
-            onClick={() => setQuickFilter('debit')}
-          >
-            Expenses Only
-          </button>
-          <button 
-            className={`chip-btn ${quickFilter === 'credit' ? 'active' : ''}`}
-            onClick={() => setQuickFilter('credit')}
-          >
-            Income Only
-          </button>
-          <button 
-            className={`chip-btn ${quickFilter === 'split' ? 'active' : ''}`}
-            onClick={() => setQuickFilter('split')}
-          >
-            Split Bills
-          </button>
-          <button 
-            className={`chip-btn ${quickFilter === 'lent' ? 'active' : ''}`}
-            onClick={() => setQuickFilter('lent')}
-          >
-            Lent Money
-          </button>
+
           {hasActiveFilters && (
-            <button className="chip-btn clear" onClick={clearFilters}>
-              Reset All
+            <button className="clear-filters-btn" onClick={clearFilters}>
+              <X size={13} /> Clear
             </button>
           )}
         </div>
 
+        {/* Quick Filter Pills */}
+        <div className="quick-filter-pills" style={{ flexWrap: 'wrap' }}>
+          {[
+            { key: 'all', label: 'All' },
+            { key: 'debit', label: 'Expenses' },
+            { key: 'credit', label: 'Income' },
+            { key: 'transfer', label: 'Transfers & Settlements' },
+            { key: 'card', label: 'Credit Cards' },
+            { key: 'gift_card', label: 'Gift Cards' },
+            { key: 'split', label: 'Splits & IOUs' }
+          ].map((p) => (
+            <button
+              key={p.key}
+              className={`pill-btn ${quickFilter === p.key ? 'active' : ''}`}
+              onClick={() => setQuickFilter(p.key)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
         {showFilters && (
-          <div className="advanced-filters animation-slide-down">
-            <div className="filter-grid">
-              <Input 
-                label="Category" type="select" 
-                value={filters.category} onChange={e => handleFilterChange('category', e.target.value)}
-                options={CATEGORIES.map(c => ({label: c, value: c}))}
-              />
-              <Input 
-                label="Payment Mode" type="select" 
-                value={filters.paymentMode} onChange={e => handleFilterChange('paymentMode', e.target.value)}
-                options={PAYMENT_MODES.map(c => ({label: c, value: c}))}
-              />
-              <div className="date-range">
-                <Input 
-                  label="Start Date" type="date" 
-                  value={filters.startDate} onChange={e => handleFilterChange('startDate', e.target.value)}
-                />
-                <Input 
-                  label="End Date" type="date" 
-                  value={filters.endDate} onChange={e => handleFilterChange('endDate', e.target.value)}
-                />
-              </div>
+          <div className="expanded-filters-grid animation-slide-down">
+            <div className="module-form-field">
+              <label>Account / Card / App</label>
+              <select
+                className="module-select"
+                value={filters.accountFilter}
+                onChange={(e) => handleFilterChange('accountFilter', e.target.value)}
+              >
+                <option value="All">All Sources</option>
+                {accounts.length > 0 && (
+                  <optgroup label="Bank & Cash Accounts">
+                    {accounts.map((a) => (
+                      <option key={a.id} value={`acc:${a.id}`}>{a.name}</option>
+                    ))}
+                  </optgroup>
+                )}
+                {creditCards.length > 0 && (
+                  <optgroup label="Credit Cards">
+                    {creditCards.map((c) => (
+                      <option key={c.id} value={`card:${c.id}`}>{c.issuer} {c.cardName}</option>
+                    ))}
+                  </optgroup>
+                )}
+                {giftCards.length > 0 && (
+                  <optgroup label="Gift Cards">
+                    {giftCards.map((g) => (
+                      <option key={g.id} value={`gc:${g.id}`}>{g.name}</option>
+                    ))}
+                  </optgroup>
+                )}
+                {paymentApps.length > 0 && (
+                  <optgroup label="UPI / Payment Apps">
+                    {paymentApps.map((p) => (
+                      <option key={p.id} value={`app:${p.id}`}>{p.appName}</option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
             </div>
-            <div className="filter-actions">
-              <Button variant="secondary" onClick={clearFilters}>Reset Filters</Button>
-            </div>
+            <Input
+              label="Category"
+              type="select"
+              value={filters.category}
+              onChange={(e) => handleFilterChange('category', e.target.value)}
+              options={CATEGORIES.map((c) => ({ label: c, value: c }))}
+            />
+            <Input
+              label="Payment Mode"
+              type="select"
+              value={filters.paymentMode}
+              onChange={(e) => handleFilterChange('paymentMode', e.target.value)}
+              options={PAYMENT_MODES.map((m) => ({ label: m, value: m }))}
+            />
+            <Input
+              label="From Date"
+              type="date"
+              value={filters.startDate}
+              onChange={(e) => handleFilterChange('startDate', e.target.value)}
+            />
+            <Input
+              label="To Date"
+              type="date"
+              value={filters.endDate}
+              onChange={(e) => handleFilterChange('endDate', e.target.value)}
+            />
           </div>
         )}
-      </Card>
+      </div>
 
-      {/* Filtered Ledger Summary Bar */}
-      <div className="ledger-summary-strip">
-        <div className="summary-strip-item">
-          <span className="strip-label">Showing</span>
-          <span className="strip-val">{summaryStats.count} records</span>
-        </div>
-        <div className="summary-strip-item">
-          <span className="strip-label">Inflow</span>
-          <span className="strip-val text-success">+{formatCurrency(summaryStats.inflow)}</span>
-        </div>
-        <div className="summary-strip-item">
-          <span className="strip-label">Outflow</span>
-          <span className="strip-val text-danger">-{formatCurrency(summaryStats.outflow)}</span>
-        </div>
-        <div className="summary-strip-item">
-          <span className="strip-label">Net</span>
-          <span className={`strip-val ${summaryStats.net >= 0 ? 'text-success' : 'text-danger'}`}>
-            {summaryStats.net >= 0 ? '+' : ''}{formatCurrency(summaryStats.net)}
+      {/* Filtered Summary Strip */}
+      <div className="list-summary-strip">
+        <span className="summary-count">{summaryStats.count} record{summaryStats.count !== 1 ? 's' : ''}</span>
+        <div className="summary-metrics">
+          <span className="metric-in">Inflow: +{formatCurrency(summaryStats.inflow, currSymbol)}</span>
+          <span className="metric-out">Outflow: -{formatCurrency(summaryStats.outflow, currSymbol)}</span>
+          <span className={`metric-net ${summaryStats.net >= 0 ? 'pos' : 'neg'}`}>
+            Net: {summaryStats.net >= 0 ? '+' : ''}{formatCurrency(summaryStats.net, currSymbol)}
           </span>
         </div>
       </div>
 
-      {/* Transaction Records List */}
-      <div className="list-content">
-        {filteredTransactions.length > 0 ? (
-          <div className="tx-cards">
-            {filteredTransactions.map(tx => (
-              <Card key={tx.id} className="tx-card" noPadding>
-                <div className="tx-card-inner">
-                  <div className="tx-main-info" onClick={() => setInspectTx(tx)} style={{ cursor: 'pointer' }}>
-                    <CategoryIcon category={tx.category} size={20} />
-                    <div className="tx-text-group">
-                      <div className="tx-top-line">
-                        <h4 className="tx-desc">{tx.description || tx.category}</h4>
-                        {tx.transactionNumber && (
-                          <span className="tx-code-pill">{tx.transactionNumber}</span>
-                        )}
+      {/* Table / Rows */}
+      <Card noPadding className="ledger-table-card">
+        {filteredTransactions.length === 0 ? (
+          <div className="empty-state-box">
+            <p className="empty-title">No matching transactions found</p>
+            <p className="empty-sub">Try clearing filters or record a new transaction.</p>
+          </div>
+        ) : (
+          <div className="ledger-list-rows">
+            {filteredTransactions.map((tx) => {
+              const info = classifyTransaction(tx);
+              const isCredit = info.isIncome || info.txKind === 'investment_sell';
+              const isNeutral = info.isTransfer || info.isCreditPayment || info.isGiftCardPurchase;
+
+              return (
+                <div key={tx.id} className="ledger-row">
+                  <div className="ledger-row-main" onClick={() => setInspectTx(tx)}>
+                    <CategoryIcon category={tx.category} size={18} />
+                    <div className="ledger-meta-col">
+                      <div className="ledger-title-line">
+                        <span className="ledger-desc">{tx.description || tx.category}</span>
+                        {info.isTransfer && <span className="status-pill primary">Transfer</span>}
+                        {info.isCreditPayment && <span className="status-pill info">Bill Settlement</span>}
+                        {info.txKind === 'investment_buy' && <span className="status-pill primary">Investment Buy</span>}
+                        {info.txKind === 'investment_sell' && <span className="status-pill success">Redemption</span>}
+                        {tx.split?.enabled && <span className="status-pill warning">Split</span>}
                       </div>
-                      <div className="tx-meta">
-                        <span className="tx-badge">{tx.category}</span>
-                        <span className="tx-dot">•</span>
+                      <div className="ledger-sub-line">
                         <span>{formatDate(tx.date)}</span>
-                        {tx.paymentMode && (
+                        <span>·</span>
+                        <span>{tx.category}</span>
+                        {tx.merchant && (
                           <>
-                            <span className="tx-dot">•</span>
-                            <span>{tx.paymentMode}</span>
+                            <span>·</span>
+                            <span>{tx.merchant}</span>
                           </>
                         )}
-                        {tx.appUsed && tx.appUsed !== 'None' && (
-                          <span className="tx-app-tag">({tx.appUsed})</span>
-                        )}
+                        {renderSourceBadge(tx)}
                       </div>
-                      
-                      {tx.split?.enabled && (
-                        <div className="tx-split-pill">
-                          {tx.split.isFullDebt 
-                            ? `Full Debt • Lent to ${tx.split.owes[0]?.name || 'Someone'}` 
-                            : `Split Bill • ${tx.split.totalPeople} people`}
-                        </div>
-                      )}
                     </div>
                   </div>
-                  
-                  <div className="tx-actions-section">
-                    <div className={`tx-amt ${tx.type === 'Credit' ? 'positive' : 'negative'}`}>
-                      {tx.type === 'Credit' ? '+' : '-'}{formatCurrency(tx.amount)}
-                    </div>
-                    <div className="tx-action-btns">
-                      <button 
-                        className="icon-btn-small" 
-                        onClick={() => setInspectTx(tx)} 
-                        title="View Details"
-                      >
-                        <Eye size={15} />
+
+                  <div className="ledger-right-col">
+                    <span className={`ledger-amount ${isNeutral ? 'text-muted' : isCredit ? 'text-success' : 'text-danger'}`}>
+                      {isNeutral ? '' : isCredit ? '+' : '-'}{formatCurrency(tx.amount, currSymbol, { mode: 'auto' })}
+                    </span>
+                    <div className="ledger-row-actions">
+                      <button className="mini-icon-btn" onClick={() => setInspectTx(tx)} title="View receipt">
+                        <Eye size={14} />
                       </button>
-                      <button 
-                        className="icon-btn-small" 
-                        onClick={() => onEdit(tx)} 
-                        title="Edit"
-                      >
-                        <Edit2 size={15} />
+                      <button className="mini-icon-btn" onClick={() => onEdit(tx)} title="Edit">
+                        <Edit2 size={14} />
                       </button>
-                      <button 
-                        className="icon-btn-small danger" 
-                        onClick={() => onDelete(tx.id)} 
-                        title="Delete"
-                      >
-                        <Trash2 size={15} />
+                      <button className="mini-icon-btn danger" onClick={() => onDelete(tx.id)} title="Delete">
+                        <Trash2 size={14} />
                       </button>
                     </div>
                   </div>
                 </div>
-              </Card>
-            ))}
-          </div>
-        ) : transactions.length === 0 ? (
-          <div className="empty-state">
-            <p className="empty-title">No transactions found</p>
-            <p>Start recording your expenses and income to populate the ledger.</p>
-          </div>
-        ) : (
-          <div className="empty-state">
-            <p className="empty-title">No matching records found</p>
-            <p>Try clearing filters or searching with different keywords.</p>
-            <Button variant="secondary" onClick={clearFilters}>Reset All Filters</Button>
+              );
+            })}
           </div>
         )}
-      </div>
+      </Card>
 
-      {/* Full Transaction Inspection Receipt Modal */}
+      {/* Receipt Inspection Modal */}
       <Modal
         isOpen={Boolean(inspectTx)}
         onClose={() => setInspectTx(null)}
-        title="Transaction Details"
+        title="Transaction Receipt"
+        maxWidth="480px"
       >
-        {inspectTx && (
-          <div className="receipt-view">
-            <div className="receipt-header">
-              <CategoryIcon category={inspectTx.category} size={28} />
-              <div className="receipt-amount-block">
-                <h2 className={`receipt-amount ${inspectTx.type === 'Credit' ? 'positive' : 'negative'}`}>
-                  {inspectTx.type === 'Credit' ? '+' : '-'}{formatCurrency(inspectTx.amount)}
-                </h2>
-                <span className="receipt-type-tag">{inspectTx.type === 'Credit' ? 'Credit / Income' : 'Debit / Expense'}</span>
-              </div>
-            </div>
-
-            <div className="receipt-grid">
-              <div className="receipt-item">
-                <span className="r-label">Description</span>
-                <span className="r-value">{inspectTx.description || inspectTx.category}</span>
-              </div>
-              <div className="receipt-item">
-                <span className="r-label">Reference ID</span>
-                <span className="r-value code">{inspectTx.transactionNumber || inspectTx.id}</span>
-              </div>
-              <div className="receipt-item">
-                <span className="r-label">Date & Time</span>
-                <span className="r-value">{formatDate(inspectTx.date)} {formatTime(inspectTx.date)}</span>
-              </div>
-              <div className="receipt-item">
-                <span className="r-label">Category</span>
-                <span className="r-value">{inspectTx.category} {inspectTx.subCategory ? `(${inspectTx.subCategory})` : ''}</span>
-              </div>
-              <div className="receipt-item">
-                <span className="r-label">Payment Mode</span>
-                <span className="r-value">{inspectTx.paymentMode} {inspectTx.appUsed && inspectTx.appUsed !== 'None' ? `• ${inspectTx.appUsed}` : ''}</span>
-              </div>
-              <div className="receipt-item">
-                <span className="r-label">Channel Nature</span>
-                <span className="r-value">{inspectTx.transactionNature}</span>
-              </div>
-              <div className="receipt-item">
-                <span className="r-label">Beneficiary / For Whom</span>
-                <span className="r-value">{inspectTx.forWhom || 'Self'}</span>
+        {inspectTx && (() => {
+          const info = classifyTransaction(inspectTx);
+          const sourceLabel = getTransactionSourceLabel(inspectTx, sourceCtx);
+          return (
+            <div className="receipt-view">
+              <div className="receipt-hero">
+                <CategoryIcon category={inspectTx.category} size={22} />
+                <div className="receipt-amount">
+                  {info.isTransfer || info.isCreditPayment ? '' : info.isIncome ? '+' : '-'}
+                  {formatCurrency(inspectTx.amount, currSymbol, { mode: 'always' })}
+                </div>
+                <div className="receipt-desc">{inspectTx.description}</div>
               </div>
 
-              {inspectTx.split?.enabled && (
-                <div className="receipt-item full-span">
-                  <span className="r-label">Split / Debt Breakdown</span>
-                  <div className="receipt-splits-box">
-                    <p className="splits-summary">
-                      {inspectTx.split.isFullDebt ? 'Full Debt (Lending)' : `Split bill among ${inspectTx.split.totalPeople} people`}
-                    </p>
-                    {Array.isArray(inspectTx.split.owes) && inspectTx.split.owes.map((owe, i) => (
-                      <div key={i} className="split-owe-row">
-                        <span>{owe.name}</span>
-                        <span>{formatCurrency(owe.amount)} {owe.settled ? '✅ Paid' : '⏳ Pending'}</span>
-                      </div>
-                    ))}
-                  </div>
+              <div className="receipt-details-grid">
+                <div><span className="r-label">Ref #</span><span className="r-val">{inspectTx.transactionNumber || inspectTx.id.slice(0, 8)}</span></div>
+                <div><span className="r-label">Date</span><span className="r-val">{formatDate(inspectTx.date)} {inspectTx.includeTime ? formatTime(inspectTx.date) : ''}</span></div>
+                <div><span className="r-label">Kind</span><span className="r-val" style={{ textTransform: 'capitalize' }}>{info.txKind.replace(/_/g, ' ')}</span></div>
+                <div><span className="r-label">Category</span><span className="r-val">{inspectTx.category}</span></div>
+                <div><span className="r-label">Source / Account</span><span className="r-val">{sourceLabel}</span></div>
+                <div><span className="r-label">Payment Mode</span><span className="r-val">{inspectTx.paymentMode || '—'}</span></div>
+                <div><span className="r-label">Channel</span><span className="r-val">{inspectTx.transactionNature || '—'}</span></div>
+                <div><span className="r-label">For Whom</span><span className="r-val">{inspectTx.forWhom || 'Self'}</span></div>
+                {inspectTx.merchant && (
+                  <div><span className="r-label">Merchant</span><span className="r-val">{inspectTx.merchant}</span></div>
+                )}
+                {inspectTx.dueDate && (
+                  <div><span className="r-label">Due Date</span><span className="r-val">{formatDate(inspectTx.dueDate)}</span></div>
+                )}
+              </div>
+
+              {inspectTx.split?.enabled && inspectTx.split.owes?.length > 0 && (
+                <div className="receipt-split-box">
+                  <h4>Split Breakdown</h4>
+                  {inspectTx.split.owes.map((o, idx) => (
+                    <div key={idx} className="entity-meta-row" style={{ marginTop: '4px' }}>
+                      <span>{o.name}</span>
+                      <span>
+                        <strong>{formatCurrency(o.amount, currSymbol, { mode: 'always' })}</strong>{' '}
+                        <span className={`status-pill ${o.settled ? 'success' : 'warning'}`}>
+                          {o.settled ? 'Settled' : 'Pending'}
+                        </span>
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
-            </div>
 
-            <div className="receipt-actions">
-              <Button variant="secondary" onClick={() => setInspectTx(null)}>
-                Close
-              </Button>
-              <Button 
-                variant="primary" 
-                onClick={() => {
-                  const txToEdit = inspectTx;
-                  setInspectTx(null);
-                  onEdit(txToEdit);
-                }}
-              >
-                Edit Transaction
-              </Button>
+              <div className="module-form-actions" style={{ marginTop: '12px' }}>
+                <Button variant="secondary" onClick={() => { const tx = inspectTx; setInspectTx(null); onEdit(tx); }}>
+                  Edit Transaction
+                </Button>
+                <Button onClick={() => setInspectTx(null)}>Close</Button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
     </div>
   );

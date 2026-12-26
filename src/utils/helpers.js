@@ -1,139 +1,215 @@
-export const formatCurrency = (amount, currencySymbol = '₹') => {
-  const formatted = new Intl.NumberFormat('en-IN', {
-    maximumFractionDigits: 0,
-  }).format(amount);
-  return `${currencySymbol}${formatted}`;
+import { formatMoney, toMinor, fromMinor } from './money.js';
+import { classifyTransaction } from './financeEngine.js';
+
+export const formatCurrency = (amount, currencySymbol = '₹', opts = {}) => {
+  return formatMoney(amount, currencySymbol, { mode: 'auto', ...opts });
 };
 
 export const formatDate = (dateString) => {
-  const options = { year: 'numeric', month: 'short', day: 'numeric' };
-  return new Date(dateString).toLocaleDateString('en-IN', options);
+  if (!dateString) return '—';
+  const d = new Date(dateString);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' });
 };
 
 export const formatTime = (dateString) => {
-  const options = { hour: '2-digit', minute: '2-digit' };
-  return new Date(dateString).toLocaleTimeString('en-IN', options);
+  if (!dateString) return '—';
+  const d = new Date(dateString);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 };
 
-// --- Analytics Aggregation Helpers ---
+// --- Analytics Aggregation Helpers (Double-Count-Safe & Decimal-Exact) ---
 
 /**
- * Groups debit transactions by category.
+ * Groups true expense transactions by category (excludes transfers, CC payments, investment buys).
  */
 export const groupByCategory = (transactions) => {
-  const debits = transactions.filter(tx => tx.type === 'Debit');
-  
-  const grouped = debits.reduce((acc, tx) => {
-    acc[tx.category] = (acc[tx.category] || 0) + Number(tx.amount);
-    return acc;
-  }, {});
+  const groupedMinor = {};
 
-  return Object.keys(grouped).map(key => ({
-    name: key,
-    value: grouped[key]
-  })).sort((a, b) => b.value - a.value); // Highest first
+  transactions.forEach((tx) => {
+    const info = classifyTransaction(tx);
+    if (!info.isExpense) return;
+    const cat = tx.category || 'Other';
+    groupedMinor[cat] = (groupedMinor[cat] || 0) + toMinor(tx.amount);
+  });
+
+  return Object.keys(groupedMinor)
+    .map((key) => ({ name: key, value: fromMinor(groupedMinor[key]) }))
+    .sort((a, b) => b.value - a.value);
 };
 
 /**
- * Groups transactions by month (e.g. "Jan 2026").
- * Returns { name: 'Jan', Credit: 5000, Debit: 2000 }
+ * Groups true income & expense transactions by month.
  */
 export const groupByMonth = (transactions) => {
-  const grouped = transactions.reduce((acc, tx) => {
-    const date = new Date(tx.date);
-    const monthYear = date.toLocaleString('en-IN', { month: 'short', year: 'numeric' });
-    
-    if (!acc[monthYear]) {
-      acc[monthYear] = { name: monthYear, Credit: 0, Debit: 0, sortKey: date.getTime() };
-    }
-    
-    if (tx.type === 'Credit') {
-      acc[monthYear].Credit += Number(tx.amount);
-    } else if (tx.type === 'Debit') {
-      acc[monthYear].Debit += Number(tx.amount);
-    }
-    
-    return acc;
-  }, {});
+  const grouped = {};
 
-  // Convert to array and sort chronologically mostly based on creation (oldest to newest for charts)
-  return Object.values(grouped).sort((a, b) => a.sortKey - b.sortKey);
+  transactions.forEach((tx) => {
+    const info = classifyTransaction(tx);
+    if (!info.isIncome && !info.isExpense) return;
+
+    const date = new Date(tx.date);
+    if (Number.isNaN(date.getTime())) return;
+    const sortKey = date.getFullYear() * 100 + date.getMonth();
+    const monthYear = date.toLocaleString('en-IN', { month: 'short', year: 'numeric' });
+
+    if (!grouped[monthYear]) {
+      grouped[monthYear] = { name: monthYear, creditMinor: 0, debitMinor: 0, sortKey };
+    }
+
+    const minor = toMinor(tx.amount);
+    if (info.isIncome) grouped[monthYear].creditMinor += minor;
+    else if (info.isExpense) grouped[monthYear].debitMinor += minor;
+  });
+
+  return Object.values(grouped)
+    .sort((a, b) => a.sortKey - b.sortKey)
+    .map((m) => ({
+      name: m.name,
+      Credit: fromMinor(m.creditMinor),
+      Debit: fromMinor(m.debitMinor)
+    }));
 };
 
 /**
- * Groups debit transactions by Payment Mode.
+ * Groups true expenses by Payment Mode.
  */
 export const groupByPaymentMode = (transactions) => {
-  const debits = transactions.filter(tx => tx.type === 'Debit');
-  
-  const grouped = debits.reduce((acc, tx) => {
-    const mode = tx.paymentMode || 'Unknown';
-    acc[mode] = (acc[mode] || 0) + Number(tx.amount);
-    return acc;
-  }, {});
+  const groupedMinor = {};
 
-  return Object.keys(grouped).map(key => ({
-    name: key,
-    value: grouped[key]
-  }));
+  transactions.forEach((tx) => {
+    const info = classifyTransaction(tx);
+    if (!info.isExpense) return;
+    const mode = info.paymentInstrument === 'gift_card'
+      ? 'Gift Card'
+      : info.paymentInstrument === 'bnpl'
+        ? 'BNPL'
+        : (tx.paymentMode || 'Unknown');
+    groupedMinor[mode] = (groupedMinor[mode] || 0) + toMinor(tx.amount);
+  });
+
+  return Object.keys(groupedMinor)
+    .map((key) => ({ name: key, value: fromMinor(groupedMinor[key]) }))
+    .sort((a, b) => b.value - a.value);
 };
 
 /**
- * Groups debit transactions by Transaction Nature (Online vs Offline).
+ * Groups true expenses by Transaction Nature (Online vs Offline).
  */
 export const groupByNature = (transactions) => {
-  const debits = transactions.filter(tx => tx.type === 'Debit');
-  
-  let online = 0;
-  let offline = 0;
+  let onlineMinor = 0;
+  let offlineMinor = 0;
 
-  debits.forEach(tx => {
+  transactions.forEach((tx) => {
+    const info = classifyTransaction(tx);
+    if (!info.isExpense) return;
+
     if (tx.transactionNature === 'Online') {
-      online += Number(tx.amount);
+      onlineMinor += toMinor(tx.amount);
     } else if (tx.transactionNature === 'Offline') {
-      offline += Number(tx.amount);
+      offlineMinor += toMinor(tx.amount);
     } else if (tx.transactionNature === 'Mixed' && tx.mixedSplit) {
-      online += Number(tx.mixedSplit.online || 0);
-      offline += Number(tx.mixedSplit.offline || 0);
+      onlineMinor += toMinor(tx.mixedSplit.online);
+      offlineMinor += toMinor(tx.mixedSplit.offline);
     }
   });
 
   return [
-    { name: 'Online', value: online },
-    { name: 'Offline', value: offline }
-  ].filter(item => item.value > 0);
+    { name: 'Online', value: fromMinor(onlineMinor) },
+    { name: 'Offline', value: fromMinor(offlineMinor) }
+  ].filter((item) => item.value > 0);
 };
 
 /**
- * Calculates high-level summary: Total Income, Total Expenses, Net Savings
+ * Groups true expenses by Bank / Cash / Card / Gift Card source.
+ */
+export const groupByAccount = (transactions, { accounts = [], creditCards = [], giftCards = [] } = {}) => {
+  const groupedMinor = {};
+
+  transactions.forEach((tx) => {
+    const info = classifyTransaction(tx);
+    if (!info.isExpense) return;
+
+    let label = 'Unassigned';
+    if (info.paymentInstrument === 'gift_card' && tx.giftCardId) {
+      const gc = giftCards.find((g) => g.id === tx.giftCardId);
+      label = gc ? `${gc.name} (Gift Card)` : 'Gift Card';
+    } else if (info.paymentInstrument === 'credit_card' && tx.creditCardId) {
+      const cc = creditCards.find((c) => c.id === tx.creditCardId);
+      label = cc ? `${cc.cardName} (Card)` : 'Credit Card';
+    } else if (info.paymentInstrument === 'bnpl') {
+      label = tx.bnplProvider ? `${tx.bnplProvider} (BNPL)` : 'BNPL';
+    } else if (tx.accountId) {
+      const acc = accounts.find((a) => a.id === tx.accountId);
+      label = acc ? acc.name : 'Other Account';
+    } else if (tx.paymentMode === 'Cash') {
+      label = 'Cash Wallet';
+    }
+
+    groupedMinor[label] = (groupedMinor[label] || 0) + toMinor(tx.amount);
+  });
+
+  return Object.entries(groupedMinor)
+    .map(([name, minor]) => ({ name, value: fromMinor(minor) }))
+    .sort((a, b) => b.value - a.value);
+};
+
+/**
+ * Groups true UPI/app expenses by Payment App.
+ */
+export const groupByPaymentApp = (transactions, paymentApps = []) => {
+  const groupedMinor = {};
+
+  transactions.forEach((tx) => {
+    const info = classifyTransaction(tx);
+    if (!info.isExpense) return;
+
+    let label = null;
+    if (tx.paymentAppId) {
+      const app = paymentApps.find((p) => p.id === tx.paymentAppId);
+      label = app?.appName || null;
+    }
+    if (!label && tx.appUsed && tx.appUsed !== 'None' && tx.appUsed !== 'Mixed/Multiple') {
+      label = tx.appUsed;
+    }
+    if (!label) return;
+
+    groupedMinor[label] = (groupedMinor[label] || 0) + toMinor(tx.amount);
+  });
+
+  return Object.entries(groupedMinor)
+    .map(([name, minor]) => ({ name, value: fromMinor(minor) }))
+    .sort((a, b) => b.value - a.value);
+};
+
+/**
+ * Calculates high-level summary: True Income and True Expenses (excluding transfers, CC payments, investments).
  */
 export const getAnalyticsSummary = (transactions) => {
-  return transactions.reduce((acc, tx) => {
-    if (tx.type === 'Credit') {
-      acc.income += Number(tx.amount);
-    } else if (tx.type === 'Debit') {
-      acc.expense += Number(tx.amount);
-    }
-    return acc;
-  }, { income: 0, expense: 0 });
+  let incomeMinor = 0;
+  let expenseMinor = 0;
+
+  transactions.forEach((tx) => {
+    const info = classifyTransaction(tx);
+    if (info.isIncome) incomeMinor += toMinor(tx.amount);
+    else if (info.isExpense) expenseMinor += toMinor(tx.amount);
+  });
+
+  return {
+    income: fromMinor(incomeMinor),
+    expense: fromMinor(expenseMinor)
+  };
 };
 
 /**
- * Sorts transactions primarily by logical date (descending).
- * If the logical dates are exactly the same, it sorts by createdAt (descending) 
- * so the most recently performed action stays at the top.
+ * Sorts transactions primarily by logical date (descending), then createdAt (descending).
  */
 export const sortByRecent = (transactions) => {
   return [...transactions].sort((a, b) => {
     const dateA = new Date(a.date).getTime();
     const dateB = new Date(b.date).getTime();
-    
-    // Sort primarily by Date
-    if (dateA !== dateB) {
-      return dateB - dateA;
-    }
-    
-    // If Dates are identical, sort by exact creation time
+    if (dateA !== dateB) return dateB - dateA;
     const createdA = a.createdAt || dateA;
     const createdB = b.createdAt || dateB;
     return createdB - createdA;
