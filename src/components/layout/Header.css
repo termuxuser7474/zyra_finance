@@ -361,22 +361,56 @@
   .app-header {
     flex-direction: column;
     align-items: flex-start;
-    padding: var(--spacing-md);
+    padding: 0.9rem var(--spacing-md);
+    gap: 0.65rem;
+  }
+  .header-title {
+    width: 100%;
+    min-width: 0;
+  }
+  .header-title-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .header-title h1 {
+    font-size: 1.25rem;
+    line-height: 1.2;
+  }
+  .header-subtitle {
+    font-size: 0.78rem;
   }
   .header-actions {
     width: 100%;
     justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
   }
   .notifications-popover {
     position: fixed;
-    top: 124px;
+    top: 112px;
     left: 12px;
     right: 12px;
     width: auto;
-    max-width: calc(100vw - 24px);
+    max-width: calc(100% - 24px);
+    max-height: calc(100dvh - 196px);
+  }
+  .notif-list {
+    max-height: calc(100dvh - 252px);
   }
   .profile-dropdown {
     right: 0;
-    max-width: calc(100vw - 24px);
+    max-width: calc(100% - 16px);
+  }
+}
+
+@media (max-width: 380px) {
+  .app-header {
+    padding: 0.85rem 0.75rem;
+  }
+  .user-profile-info {
+    display: none;
+  }
+  .user-profile-chip {
+    padding: 4px;
   }
 }

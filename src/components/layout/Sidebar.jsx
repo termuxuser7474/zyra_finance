@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -18,12 +18,26 @@ import {
 import { useFinance } from '../../context/FinanceContext';
 import { useAuth } from '../../context/AuthContext';
 import { BrandLogoMark } from '../ui/BrandLogo';
+import { acquireScrollLock } from '../../utils/scrollLock';
 import './Sidebar.css';
 
 const Sidebar = () => {
   const { receivablesSummary, reminderStats } = useFinance();
   const { user } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const release = acquireScrollLock();
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      release();
+    };
+  }, [mobileMenuOpen]);
 
   const pendingDebtCount = receivablesSummary?.list?.length || 0;
   const dueReminderCount = reminderStats?.actionCount || 0;
@@ -102,6 +116,8 @@ const Sidebar = () => {
           <button
             type="button"
             className={`mobile-nav-link mobile-more-btn ${mobileMenuOpen ? 'active' : ''}`}
+            aria-expanded={mobileMenuOpen}
+            aria-label={mobileMenuOpen ? 'Close module menu' : 'Open more modules'}
             onClick={() => setMobileMenuOpen((prev) => !prev)}
           >
             {mobileMenuOpen ? <X size={18} /> : <MoreHorizontal size={18} />}

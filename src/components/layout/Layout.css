@@ -94,6 +94,10 @@
 }
 
 @media (max-width: 768px) {
+  .trial-mode-top-banner {
+    padding: 8px 0.9rem;
+  }
+
   .trial-security-hint {
     display: none;
   }
@@ -102,5 +106,20 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
+  }
+
+  .trial-banner-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .trial-banner-actions .btn-trial-action {
+    min-height: 36px;
+  }
+
+  .btn-trial-action.primary {
+    flex: 1 1 auto;
+    justify-content: center;
   }
 }

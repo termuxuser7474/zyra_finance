@@ -251,7 +251,7 @@
 /* KPI Hero Cards Grid */
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: var(--spacing-md);
 }
 
@@ -777,8 +777,90 @@
 }
 
 .settle-modal-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--modal-pad-y, 1.25rem));
+  z-index: 5;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 8px;
+  margin: 0.5rem calc(-1 * var(--modal-pad-x, 1.35rem)) calc(-1 * var(--modal-pad-y, 1.25rem));
+  padding: 0.85rem var(--modal-pad-x, 1.35rem) calc(0.85rem + env(safe-area-inset-bottom));
+  background: var(--bg-modal, #ffffff);
+  border-top: 1px solid var(--border-color);
+  box-shadow: 0 -6px 18px -8px rgba(15, 23, 42, 0.14);
+}
+
+[data-theme='dark'] .settle-modal-actions {
+  box-shadow: 0 -6px 18px -8px rgba(0, 0, 0, 0.45);
+}
+
+@media (max-width: 640px) {
+  .onboarding-hero-card {
+    padding: 1.2rem 1rem;
+  }
+  .onboarding-title {
+    font-size: 1.25rem;
+  }
+  .quick-actions-bar {
+    padding: 10px 12px;
+  }
+  .actions-left,
+  .actions-right {
+    width: 100%;
+  }
+  .quick-action-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 40px;
+  }
+  .stat-value {
+    font-size: 1.35rem;
+  }
+  .budget-card-container {
+    padding: 14px 16px;
+  }
+  .budget-card-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .budget-footer-row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .section-card-header {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 16px 10px;
+  }
+  .dashboard-tx-row {
+    padding: 11px 14px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .tx-left {
+    min-width: 0;
+    flex: 1 1 160px;
+  }
+  .tx-meta-info {
+    min-width: 0;
+  }
+  .tx-desc-title {
+    overflow-wrap: break-word;
+  }
+  .tx-sub-badges {
+    flex-wrap: wrap;
+  }
+  .debt-item-card {
+    padding: 12px 14px;
+  }
+  .debt-item-top {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .debt-details {
+    min-width: 0;
+  }
+  .debt-amount-col {
+    margin-left: auto;
+  }
 }

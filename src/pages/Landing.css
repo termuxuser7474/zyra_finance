@@ -619,12 +619,71 @@
   .landing-nav-inner {
     display: flex;
     justify-content: space-between;
+    padding: 0.75rem 1rem;
+    gap: 0.5rem;
   }
   .landing-nav-links {
     display: none;
   }
+  .landing-nav-actions {
+    gap: 0.4rem;
+  }
+  .btn-landing-ghost,
+  .btn-landing-primary {
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
   .landing-hero-section {
-    padding-top: 3rem;
+    padding: 2.75rem 1rem 2.5rem;
+    gap: 2.25rem;
+  }
+  .hero-cta-group {
+    width: 100%;
+    flex-direction: column;
+  }
+  .btn-hero-primary,
+  .btn-hero-secondary {
+    width: 100%;
+    justify-content: center;
+  }
+  .mockup-kpi-row {
+    padding: 1rem;
+  }
+  .mockup-preview-txs {
+    padding: 0 1rem 1rem;
+  }
+  .mock-tx-row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .landing-features-section {
+    padding: 2.75rem 1rem;
+    gap: 2rem;
+  }
+  .feature-card {
+    padding: 1.35rem;
+  }
+  .security-card {
+    padding: 1.5rem 1.15rem;
+  }
+  .landing-cta-banner {
+    padding: 3.5rem 1rem;
+  }
+  .footer-inner {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+@media (max-width: 360px) {
+  .landing-logo-text {
+    font-size: 1.15rem;
+  }
+  .btn-landing-ghost,
+  .btn-landing-primary {
+    padding: 0.45rem 0.6rem;
+    font-size: 0.75rem;
   }
 }
 

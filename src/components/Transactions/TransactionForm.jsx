@@ -435,11 +435,13 @@ const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange })
           step="0.01"
           min="0.01"
           inputMode="decimal"
+          enterKeyHint="next"
           placeholder="0.00"
           className="tx-hero-amount-input"
           value={formData.amount}
           onChange={(e) => handleChange('amount', e.target.value)}
-          autoFocus
+          onWheel={(e) => e.currentTarget.blur()}
+          autoFocus={typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches}
         />
       </div>
 
@@ -451,7 +453,7 @@ const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange })
       {!isTransfer && (
         <div className="tx-field-group">
           <label className="tx-label">{isIncome ? 'Received Into' : 'Paid Using'}</label>
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+          <div className="tx-instrument-chips">
             <button
               type="button"
               className={`module-tab ${formData.paymentInstrument === 'bank' ? 'active' : ''}`}
@@ -778,8 +780,10 @@ const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange })
                       type="number"
                       min="2"
                       max="20"
+                      inputMode="numeric"
                       className="tx-input"
                       value={formData.split.totalPeople}
+                      onWheel={(e) => e.currentTarget.blur()}
                       onChange={(e) => {
                         const count = Math.max(2, Number(e.target.value) || 2);
                         setFormData((prev) => ({
@@ -808,9 +812,11 @@ const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange })
                   <input
                     type="number"
                     step="0.01"
+                    inputMode="decimal"
                     className="tx-input"
                     placeholder="Share amount"
                     value={owe.amount}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => handleOweChange(i, 'amount', e.target.value)}
                   />
                 </div>

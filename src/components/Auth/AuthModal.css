@@ -315,7 +315,13 @@
 }
 
 .auth-submit-row {
-  margin-top: 0.25rem;
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin: 0.25rem calc(-1 * var(--modal-pad-x, 1.35rem)) 0;
+  padding: 0.75rem var(--modal-pad-x, 1.35rem);
+  background: var(--bg-modal, #ffffff);
+  border-top: 1px solid var(--border-color);
 }
 
 .auth-submit-btn {

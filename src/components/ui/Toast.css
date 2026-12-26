@@ -82,7 +82,7 @@
 
 @media (max-width: 768px) {
   .toast-container {
-    bottom: 76px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
     left: 16px;
     right: 16px;
   }
