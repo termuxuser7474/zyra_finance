@@ -55,6 +55,7 @@ const Transactions = () => {
       setEditingData(null);
     } catch (err) {
       addToast(err?.message || 'Failed to save transaction.', 'error');
+      throw err;
     }
   };
 
@@ -64,9 +65,13 @@ const Transactions = () => {
 
   const confirmDelete = async () => {
     if (confirmDeleteId) {
-      await deleteTransaction(confirmDeleteId);
-      setConfirmDeleteId(null);
-      addToast('Transaction removed and balances recalculated.', 'info');
+      try {
+        await deleteTransaction(confirmDeleteId);
+        setConfirmDeleteId(null);
+        addToast('Transaction removed and balances recalculated.', 'info');
+      } catch (err) {
+        addToast(err?.message || 'Failed to delete transaction.', 'error');
+      }
     }
   };
 

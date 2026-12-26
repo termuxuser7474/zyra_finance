@@ -3,11 +3,13 @@ import { Outlet, useNavigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import { useAuth } from '../../context/AuthContext';
-import { ArrowRight, ShieldCheck } from 'lucide-react';
+import { useFinance } from '../../context/FinanceContext';
+import { ArrowRight, ShieldCheck, AlertTriangle } from 'lucide-react';
 import './Layout.css';
 
 const AppLayout = () => {
   const { user } = useAuth();
+  const { syncError } = useFinance();
   const navigate = useNavigate();
 
   return (
@@ -38,6 +40,19 @@ const AppLayout = () => {
                   <span>Open Free Private Ledger</span>
                   <ArrowRight size={13} />
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {user && syncError && (
+          <div className="trial-mode-top-banner" style={{ background: 'var(--danger-subtle)', borderBottomColor: 'rgba(239, 68, 68, 0.35)' }}>
+            <div className="trial-banner-inner">
+              <div className="trial-banner-left" style={{ color: 'var(--danger)' }}>
+                <AlertTriangle size={15} />
+                <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                  Sync issue: {syncError}
+                </span>
               </div>
             </div>
           </div>

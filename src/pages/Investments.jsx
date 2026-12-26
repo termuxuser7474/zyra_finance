@@ -63,6 +63,8 @@ const Investments = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_INV);
   const [error, setError] = useState('');
+  const [savingInv, setSavingInv] = useState(false);
+  const [trading, setTrading] = useState(false);
 
   const [tradeHolding, setTradeHolding] = useState(null);
   const [tradeForm, setTradeForm] = useState({
@@ -101,6 +103,7 @@ const Investments = () => {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (savingInv) return;
     setError('');
     if (!form.name.trim()) {
       setError('Investment name is required.');
@@ -176,9 +179,16 @@ const Investments = () => {
       };
     }
 
-    await saveInvestment(payload);
-    addToast(form.id ? 'Investment updated.' : 'Investment added to portfolio!', 'success');
-    setModalOpen(false);
+    setSavingInv(true);
+    try {
+      await saveInvestment(payload);
+      addToast(form.id ? 'Investment updated.' : 'Investment added to portfolio!', 'success');
+      setModalOpen(false);
+    } catch (err) {
+      setError(err?.message || 'Failed to save investment.');
+    } finally {
+      setSavingInv(false);
+    }
   };
 
   const openTrade = (h, action = 'buy') => {
@@ -196,7 +206,9 @@ const Investments = () => {
 
   const handleTradeSubmit = async (e) => {
     e.preventDefault();
+    if (trading) return;
     setTradeError('');
+    setTrading(true);
     try {
       await recordInvestmentTrade({
         investment: tradeHolding,
@@ -216,6 +228,8 @@ const Investments = () => {
       setTradeHolding(null);
     } catch (err) {
       setTradeError(err?.message || 'Trade failed.');
+    } finally {
+      setTrading(false);
     }
   };
 
@@ -471,8 +485,8 @@ const Investments = () => {
             </div>
           </div>
           <div className="module-form-actions">
-            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button type="submit">Save Investment</Button>
+            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)} disabled={savingInv}>Cancel</Button>
+            <Button type="submit" disabled={savingInv}>{savingInv ? 'Saving...' : 'Save Investment'}</Button>
           </div>
         </form>
       </Modal>
@@ -513,8 +527,8 @@ const Investments = () => {
             </div>
           </div>
           <div className="module-form-actions">
-            <Button type="button" variant="secondary" onClick={() => setTradeHolding(null)}>Cancel</Button>
-            <Button type="submit">{tradeForm.action === 'buy' ? 'Record Buy' : 'Record Sale'}</Button>
+            <Button type="button" variant="secondary" onClick={() => setTradeHolding(null)} disabled={trading}>Cancel</Button>
+            <Button type="submit" disabled={trading}>{trading ? 'Processing...' : (tradeForm.action === 'buy' ? 'Record Buy' : 'Record Sale')}</Button>
           </div>
         </form>
       </Modal>

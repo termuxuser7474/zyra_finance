@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import Card from '../ui/Card';
 import { TrendingUp, AlertTriangle, CreditCard, Award } from 'lucide-react';
 import { groupByCategory, groupByPaymentMode } from '../../utils/helpers';
+import { classifyTransaction } from '../../utils/financeEngine';
 import { useFinance } from '../../context/FinanceContext';
 import './InsightsAlerts.css';
 
@@ -12,7 +13,7 @@ const InsightsAlerts = ({ transactions }) => {
     if (!transactions || transactions.length === 0) return [];
 
     const messages = [];
-    const debits = transactions.filter(tx => tx.type === 'Debit');
+    const debits = transactions.filter((tx) => classifyTransaction(tx).isExpense);
     
     if (debits.length === 0) {
       return [{

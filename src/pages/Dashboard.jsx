@@ -60,6 +60,7 @@ const Dashboard = () => {
 
   const [settleModalOpen, setSettleModalOpen] = useState(false);
   const [selectedDebt, setSelectedDebt] = useState(null);
+  const [settlingDebt, setSettlingDebt] = useState(false);
   const [settleData, setSettleData] = useState({
     paymentMode: 'UPI',
     transactionNature: 'Online',
@@ -104,22 +105,34 @@ const Dashboard = () => {
   };
 
   const handleSaveTransaction = async (payload) => {
-    await addTransaction(payload);
-    setIsAddModalOpen(false);
-    addToast('Transaction recorded!', 'success');
+    try {
+      await addTransaction(payload);
+      setIsAddModalOpen(false);
+      addToast('Transaction recorded!', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save transaction.', 'error');
+      throw err;
+    }
   };
 
   const confirmSettleDebt = async () => {
-    if (!selectedDebt) return;
-    await settleDebtTransaction({
-      ...selectedDebt,
-      customPaymentMode: settleData.paymentMode,
-      customTransactionNature: settleData.transactionNature,
-      customAccountId: settleData.accountId
-    });
-    setSettleModalOpen(false);
-    setSelectedDebt(null);
-    addToast('Split receivable marked settled!', 'success');
+    if (!selectedDebt || settlingDebt) return;
+    setSettlingDebt(true);
+    try {
+      await settleDebtTransaction({
+        ...selectedDebt,
+        customPaymentMode: settleData.paymentMode,
+        customTransactionNature: settleData.transactionNature,
+        customAccountId: settleData.accountId
+      });
+      setSettleModalOpen(false);
+      setSelectedDebt(null);
+      addToast('Split receivable marked settled!', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to settle receivable.', 'error');
+    } finally {
+      setSettlingDebt(false);
+    }
   };
 
   if (loading) {
@@ -537,8 +550,8 @@ const Dashboard = () => {
             </div>
           </div>
           <div className="module-form-actions">
-            <Button variant="secondary" onClick={() => setSettleModalOpen(false)}>Cancel</Button>
-            <Button onClick={confirmSettleDebt}>Confirm Settlement</Button>
+            <Button variant="secondary" onClick={() => setSettleModalOpen(false)} disabled={settlingDebt}>Cancel</Button>
+            <Button onClick={confirmSettleDebt} disabled={settlingDebt}>{settlingDebt ? 'Settling...' : 'Confirm Settlement'}</Button>
           </div>
         </div>
       </Modal>

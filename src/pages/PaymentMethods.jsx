@@ -26,6 +26,7 @@ const PaymentMethods = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_APP);
   const [error, setError] = useState('');
+  const [savingApp, setSavingApp] = useState(false);
 
   // Spend volume routed through each payment app (does NOT count as separate balance)
   const appUsage = useMemo(() => {
@@ -63,6 +64,7 @@ const PaymentMethods = () => {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (savingApp) return;
     setError('');
     const finalName = form.appName === 'Other UPI App' ? form.customName.trim() : form.appName;
     if (!finalName) {
@@ -74,30 +76,41 @@ const PaymentMethods = () => {
       return;
     }
 
-    // If marking default, clear previous defaults
-    if (form.isDefault) {
-      for (const existing of paymentApps) {
-        if (existing.isDefault && existing.id !== form.id) {
-          await savePaymentApp({ ...existing, isDefault: false });
+    setSavingApp(true);
+    try {
+      // If marking default, clear previous defaults
+      if (form.isDefault) {
+        for (const existing of paymentApps) {
+          if (existing.isDefault && existing.id !== form.id) {
+            await savePaymentApp({ ...existing, isDefault: false });
+          }
         }
       }
-    }
 
-    await savePaymentApp({
-      id: form.id || undefined,
-      appName: finalName,
-      linkedAccountId: form.linkedAccountId,
-      upiId: form.upiId.trim(),
-      isDefault: Boolean(form.isDefault),
-      active: Boolean(form.active)
-    });
-    addToast(form.id ? 'Payment method updated.' : 'Payment app linked to bank account!', 'success');
-    setModalOpen(false);
+      await savePaymentApp({
+        id: form.id || undefined,
+        appName: finalName,
+        linkedAccountId: form.linkedAccountId,
+        upiId: form.upiId.trim(),
+        isDefault: Boolean(form.isDefault),
+        active: Boolean(form.active)
+      });
+      addToast(form.id ? 'Payment method updated.' : 'Payment app linked to bank account!', 'success');
+      setModalOpen(false);
+    } catch (err) {
+      setError(err?.message || 'Failed to save payment app.');
+    } finally {
+      setSavingApp(false);
+    }
   };
 
   const handleDelete = async (app) => {
-    await deletePaymentApp(app.id);
-    addToast(`${app.appName} removed.`, 'info');
+    try {
+      await deletePaymentApp(app.id);
+      addToast(`${app.appName} removed.`, 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to remove payment app.', 'error');
+    }
   };
 
   return (
@@ -264,8 +277,8 @@ const PaymentMethods = () => {
             </div>
           </div>
           <div className="module-form-actions">
-            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button type="submit">Save Payment App</Button>
+            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)} disabled={savingApp}>Cancel</Button>
+            <Button type="submit" disabled={savingApp}>{savingApp ? 'Saving...' : 'Save Payment App'}</Button>
           </div>
         </form>
       </Modal>

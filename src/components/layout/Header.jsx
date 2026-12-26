@@ -69,12 +69,10 @@ const PAGE_METADATA = {
 const Header = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { settings, getMonthlyDebits, receivablesSummary, reminderStats, giftCardSummary } = useFinance();
+  const { settings, updateSettings, getMonthlyDebits, receivablesSummary, reminderStats, giftCardSummary } = useFinance();
   const { user, logout } = useAuth();
 
-  const [isDark, setIsDark] = useState(() => {
-    return localStorage.getItem('theme') === 'dark' || document.body.getAttribute('data-theme') === 'dark';
-  });
+  const isDark = settings?.theme === 'dark' || document.body.getAttribute('data-theme') === 'dark';
 
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -97,15 +95,14 @@ const Header = () => {
   }, []);
 
   const toggleTheme = () => {
-    const nextDark = !isDark;
-    setIsDark(nextDark);
-    if (nextDark) {
+    const nextTheme = isDark ? 'light' : 'dark';
+    localStorage.setItem('theme', nextTheme);
+    if (nextTheme === 'dark') {
       document.body.setAttribute('data-theme', 'dark');
-      localStorage.setItem('theme', 'dark');
     } else {
       document.body.removeAttribute('data-theme');
-      localStorage.setItem('theme', 'light');
     }
+    updateSettings({ theme: nextTheme });
   };
 
   // In-app notifications (overdue reminders, due-soon reminders, budget, splits, expiring gift cards)

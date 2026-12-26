@@ -4,6 +4,7 @@ import AppLayout from './components/layout/AppLayout';
 import { FinanceProvider } from './context/FinanceContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { useToast } from './context/ToastContext';
+import ErrorBoundary from './components/ui/ErrorBoundary';
 import './components/ui/Skeleton.css';
 
 const Landing = lazy(() => import('./pages/Landing'));
@@ -77,31 +78,39 @@ function App() {
   const { addToast } = useToast();
 
   useEffect(() => {
-    const handleError = (e) => {
-      console.error(e);
-      let message = 'An unexpected error occurred.';
-      if (typeof e === 'string') message = e;
-      else if (e.message) message = e.message;
-      else if (e.reason && e.reason.message) message = e.reason.message;
-
+    const handleUnhandledRejection = (e) => {
+      console.error('Unhandled rejection:', e.reason);
+      const message =
+        typeof e.reason === 'string'
+          ? e.reason
+          : e.reason?.message || 'An unexpected async error occurred.';
       addToast(message, 'error');
     };
 
-    window.addEventListener('unhandledrejection', handleError);
+    const handleError = (e) => {
+      // Ignore benign image/resource load errors without message
+      if (!e?.message) return;
+      console.error('Runtime error:', e.message);
+      addToast(e.message, 'error');
+    };
+
+    window.addEventListener('unhandledrejection', handleUnhandledRejection);
     window.addEventListener('error', handleError);
 
     return () => {
-      window.removeEventListener('unhandledrejection', handleError);
+      window.removeEventListener('unhandledrejection', handleUnhandledRejection);
       window.removeEventListener('error', handleError);
     };
   }, [addToast]);
 
   return (
-    <AuthProvider>
-      <FinanceProvider>
-        <MainRoutes />
-      </FinanceProvider>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <FinanceProvider>
+          <MainRoutes />
+        </FinanceProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
 

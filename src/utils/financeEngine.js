@@ -338,12 +338,37 @@ export const computeCreditCardBalances = (creditCards = [], transactions = []) =
 };
 
 /**
+ * Parses 'YYYY-MM-DD' as local midnight to prevent UTC timezone off-by-one bugs.
+ */
+export const parseLocalDate = (dateStr) => {
+  if (!dateStr) return null;
+  if (typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return new Date(y, m - 1, d, 0, 0, 0, 0);
+  }
+  const parsed = new Date(dateStr);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed;
+};
+
+/**
+ * Formats a Date object as local 'YYYY-MM-DD' (never shifts day in IST / negative UTC offsets).
+ */
+export const toLocalDateString = (d) => {
+  if (!(d instanceof Date) || Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+/**
  * Generates a billing statement for a credit card across [startDate, endDate] strictly from real recorded transactions.
  */
 export const generateCardStatement = (card, transactions = [], startDate, endDate) => {
-  const start = new Date(startDate);
+  const start = parseLocalDate(startDate) || new Date(startDate);
   start.setHours(0, 0, 0, 0);
-  const end = new Date(endDate);
+  const end = parseLocalDate(endDate) || new Date(endDate);
   end.setHours(23, 59, 59, 999);
 
   const periodTx = transactions
@@ -451,9 +476,12 @@ export const computeGiftCardBalances = (giftCards = [], transactions = []) => {
 
     let status = 'active';
     if (gc.expiryDate) {
-      const exp = new Date(gc.expiryDate);
-      if (exp < now) status = 'expired';
-      else if (exp <= in30Days && remainingMinor > 0) status = 'expiring_soon';
+      const exp = parseLocalDate(gc.expiryDate);
+      if (exp) {
+        exp.setHours(0, 0, 0, 0);
+        if (exp < now) status = 'expired';
+        else if (exp <= in30Days && remainingMinor > 0) status = 'expiring_soon';
+      }
     }
     if (remainingMinor === 0 && status !== 'expired') status = 'depleted';
 
@@ -578,7 +606,8 @@ export const getReminderUrgency = (reminder) => {
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const due = new Date(reminder.dueDate);
+  const due = parseLocalDate(reminder.dueDate);
+  if (!due) return 'upcoming';
   due.setHours(0, 0, 0, 0);
 
   const diffDays = Math.round((due.getTime() - today.getTime()) / 86400000);
@@ -591,15 +620,15 @@ export const getReminderUrgency = (reminder) => {
  * Computes next due date based on recurrence.
  */
 export const getNextDueDate = (currentDueDate, recurrence = 'monthly', customDays = 30) => {
-  const base = currentDueDate ? new Date(currentDueDate) : new Date();
-  const next = new Date(base);
+  const base = parseLocalDate(currentDueDate) || new Date();
+  const next = new Date(base.getFullYear(), base.getMonth(), base.getDate());
   if (recurrence === 'weekly') next.setDate(next.getDate() + 7);
   else if (recurrence === 'monthly') next.setMonth(next.getMonth() + 1);
   else if (recurrence === 'quarterly') next.setMonth(next.getMonth() + 3);
   else if (recurrence === 'yearly') next.setFullYear(next.getFullYear() + 1);
   else if (recurrence === 'custom') next.setDate(next.getDate() + Math.max(1, Number(customDays) || 30));
   else return null;
-  return next.toISOString().slice(0, 10);
+  return toLocalDateString(next);
 };
 
 /**

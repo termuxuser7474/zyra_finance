@@ -61,6 +61,13 @@ const recalculateOwes = (amount, totalPeople, isFullDebt, existingOwes = []) => 
   }));
 };
 
+const toLocalDateTimeInput = (value) => {
+  const d = value ? new Date(value) : new Date();
+  if (Number.isNaN(d.getTime())) return toLocalDateTimeInput(null);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
 const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange }) => {
   const { settings, accountSummary, creditCardSummary, giftCardSummary, paymentApps } = useFinance();
   const currSymbol = settings?.currency || '₹';
@@ -84,12 +91,16 @@ const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange })
     const type = initialData?.type || 'Debit';
     const txKind = initialData?.txKind || (type === 'Credit' ? 'income' : 'expense');
     const instrument = inferInitialInstrument();
+    const isEditing = Boolean(initialData?.id);
     return {
       amount: initialData?.amount !== undefined ? String(initialData.amount) : '',
       type,
       txKind,
       paymentInstrument: instrument,
-      accountId: initialData?.accountId || (instrument === 'cash' ? DEFAULT_CASH_ACCOUNT_ID : (bankAccounts[0]?.id || '')),
+      // When editing a legacy/unassigned transaction, preserve empty accountId instead of auto-assigning
+      accountId: isEditing
+        ? (initialData?.accountId || (instrument === 'cash' ? DEFAULT_CASH_ACCOUNT_ID : ''))
+        : (initialData?.accountId || (instrument === 'cash' ? DEFAULT_CASH_ACCOUNT_ID : (bankAccounts[0]?.id || ''))),
       fromAccountId: initialData?.fromAccountId || bankAccounts[0]?.id || '',
       toAccountId: initialData?.toAccountId || allAccounts.find((a) => a.id !== bankAccounts[0]?.id)?.id || DEFAULT_CASH_ACCOUNT_ID,
       paymentAppId: initialData?.paymentAppId || '',
@@ -99,9 +110,7 @@ const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange })
       dueDate: initialData?.dueDate || '',
       bnplProvider: initialData?.bnplProvider || '',
       bnplSettled: Boolean(initialData?.bnplSettled),
-      date: initialData?.date
-        ? new Date(initialData.date).toISOString().slice(0, 16)
-        : new Date().toISOString().slice(0, 16),
+      date: toLocalDateTimeInput(initialData?.date),
       includeTime: Boolean(initialData?.includeTime),
       category: initialData?.category || (type === 'Credit' ? 'Salary' : 'Food'),
       subCategory: initialData?.subCategory || '',
@@ -122,6 +131,7 @@ const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange })
   });
 
   const [errorMsg, setErrorMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const isTransfer = formData.txKind === 'transfer';
   const isIncome = formData.txKind === 'income';
@@ -251,14 +261,37 @@ const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange })
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg('');
 
     const amtCheck = validateMoney(formData.amount, { label: 'Amount' });
     if (!amtCheck.valid) {
       setErrorMsg(amtCheck.error);
       return;
+    }
+
+    if (!isTransfer && formData.transactionNature === 'Mixed') {
+      const onlineMinor = toMinor(formData.mixedSplit.online);
+      const offlineMinor = toMinor(formData.mixedSplit.offline);
+      if (onlineMinor < 0 || offlineMinor < 0) {
+        setErrorMsg('Mixed split portions cannot be negative.');
+        return;
+      }
+      if (onlineMinor + offlineMinor !== amtCheck.minor) {
+        setErrorMsg(`Online + Offline portions must equal ${formatMoney(amtCheck.value, currSymbol, { mode: 'always' })}.`);
+        return;
+      }
+    }
+
+    if (isExpense && formData.split.enabled) {
+      for (const owe of formData.split.owes) {
+        if (toMinor(owe.amount) < 0) {
+          setErrorMsg('Split borrower shares cannot be negative.');
+          return;
+        }
+      }
     }
 
     if (isTransfer) {
@@ -351,7 +384,14 @@ const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange })
         : { enabled: false, isFullDebt: false, totalPeople: 2, paidBy: 'You', owes: [] }
     };
 
-    onSave(payload);
+    setSubmitting(true);
+    try {
+      await onSave(payload);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to save transaction.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const categories = isIncome ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
@@ -782,17 +822,19 @@ const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange })
 
       {/* Actions */}
       <div className="tx-form-actions">
-        <button type="button" className="tx-btn-cancel" onClick={onCancel}>
+        <button type="button" className="tx-btn-cancel" onClick={onCancel} disabled={submitting}>
           Cancel
         </button>
-        <button type="submit" className={`tx-btn-submit ${isIncome ? 'credit' : isTransfer ? 'transfer' : 'debit'}`}>
-          {initialData?.id
-            ? 'Save Changes'
-            : isTransfer
-              ? 'Record Transfer'
-              : isIncome
-                ? 'Save Income'
-                : 'Save Expense'}
+        <button type="submit" disabled={submitting} className={`tx-btn-submit ${isIncome ? 'credit' : isTransfer ? 'transfer' : 'debit'}`}>
+          {submitting
+            ? 'Saving...'
+            : initialData?.id
+              ? 'Save Changes'
+              : isTransfer
+                ? 'Record Transfer'
+                : isIncome
+                  ? 'Save Income'
+                  : 'Save Expense'}
         </button>
       </div>
     </form>

@@ -49,6 +49,7 @@ const CustomTooltip = ({ active, payload, currency = '₹' }) => {
 
 const AnalyticsContainer = ({ transactions }) => {
   const {
+    transactions: allTransactions,
     accounts,
     accountSummary,
     creditCards,
@@ -73,9 +74,10 @@ const AnalyticsContainer = ({ transactions }) => {
     () => groupByPaymentApp(transactions, paymentApps),
     [transactions, paymentApps]
   );
+  // Always compute 6-month net worth trend from the FULL ledger, never filtered subsets
   const netWorthTrend = useMemo(
-    () => computeNetWorthTrend(netWorthSummary.netWorth, transactions, 6),
-    [netWorthSummary.netWorth, transactions]
+    () => computeNetWorthTrend(netWorthSummary.netWorth, allTransactions, 6),
+    [netWorthSummary.netWorth, allTransactions]
   );
   const billHistoryChart = useMemo(() => {
     const byMonth = {};

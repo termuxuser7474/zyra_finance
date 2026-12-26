@@ -66,6 +66,9 @@ const BillsReminders = () => {
   const [remModalOpen, setRemModalOpen] = useState(false);
   const [remForm, setRemForm] = useState(EMPTY_REMINDER);
   const [remError, setRemError] = useState('');
+  const [savingRem, setSavingRem] = useState(false);
+  const [payingRem, setPayingRem] = useState(false);
+  const [savingBill, setSavingBill] = useState(false);
 
   const [payReminder, setPayReminder] = useState(null);
   const [payLogTx, setPayLogTx] = useState(true);
@@ -100,6 +103,7 @@ const BillsReminders = () => {
 
   const handleSaveReminder = async (e) => {
     e.preventDefault();
+    if (savingRem) return;
     setRemError('');
     if (!remForm.title.trim()) {
       setRemError('Reminder title is required.');
@@ -115,34 +119,49 @@ const BillsReminders = () => {
       return;
     }
 
-    await saveReminder({
-      ...remForm,
-      id: remForm.id || undefined,
-      title: remForm.title.trim(),
-      amount: amtCheck.value,
-      customDays: Number(remForm.customDays) || 30
-    });
-    addToast(remForm.id ? 'Reminder updated.' : 'Payment reminder created!', 'success');
-    setRemModalOpen(false);
+    setSavingRem(true);
+    try {
+      await saveReminder({
+        ...remForm,
+        id: remForm.id || undefined,
+        title: remForm.title.trim(),
+        amount: amtCheck.value,
+        customDays: Number(remForm.customDays) || 30
+      });
+      addToast(remForm.id ? 'Reminder updated.' : 'Payment reminder created!', 'success');
+      setRemModalOpen(false);
+    } catch (err) {
+      setRemError(err?.message || 'Failed to save reminder.');
+    } finally {
+      setSavingRem(false);
+    }
   };
 
   const handleConfirmMarkPaid = async () => {
-    if (!payReminder) return;
-    await markReminderPaid(payReminder, {
-      logTransaction: payLogTx,
-      accountId: payAccId || payReminder.accountId
-    });
-    addToast(
-      payReminder.recurrence !== 'once'
-        ? 'Marked paid, archived to bill history, and scheduled next cycle!'
-        : 'Reminder marked paid and archived to bill history!',
-      'success'
-    );
-    setPayReminder(null);
+    if (!payReminder || payingRem) return;
+    setPayingRem(true);
+    try {
+      await markReminderPaid(payReminder, {
+        logTransaction: payLogTx,
+        accountId: payAccId || payReminder.accountId
+      });
+      addToast(
+        payReminder.recurrence !== 'once'
+          ? 'Marked paid, archived to bill history, and scheduled next cycle!'
+          : 'Reminder marked paid and archived to bill history!',
+        'success'
+      );
+      setPayReminder(null);
+    } catch (err) {
+      addToast(err?.message || 'Failed to mark reminder paid.', 'error');
+    } finally {
+      setPayingRem(false);
+    }
   };
 
   const handleSaveBill = async (e) => {
     e.preventDefault();
+    if (savingBill) return;
     setBillError('');
     if (!billForm.title.trim()) {
       setBillError('Bill title is required.');
@@ -154,15 +173,22 @@ const BillsReminders = () => {
       return;
     }
 
-    await saveBill({
-      ...billForm,
-      id: billForm.id || undefined,
-      title: billForm.title.trim(),
-      amount: amtCheck.value,
-      billingMonth: billForm.billingMonth || (billForm.dueDate || '').slice(0, 7)
-    });
-    addToast(billForm.id ? 'Bill updated.' : 'Bill added to history!', 'success');
-    setBillModalOpen(false);
+    setSavingBill(true);
+    try {
+      await saveBill({
+        ...billForm,
+        id: billForm.id || undefined,
+        title: billForm.title.trim(),
+        amount: amtCheck.value,
+        billingMonth: billForm.billingMonth || (billForm.dueDate || '').slice(0, 7)
+      });
+      addToast(billForm.id ? 'Bill updated.' : 'Bill added to history!', 'success');
+      setBillModalOpen(false);
+    } catch (err) {
+      setBillError(err?.message || 'Failed to save bill.');
+    } finally {
+      setSavingBill(false);
+    }
   };
 
   const handleDuplicateBill = (bill) => {
@@ -454,8 +480,8 @@ const BillsReminders = () => {
             </div>
           </div>
           <div className="module-form-actions">
-            <Button type="button" variant="secondary" onClick={() => setRemModalOpen(false)}>Cancel</Button>
-            <Button type="submit">Save Reminder</Button>
+            <Button type="button" variant="secondary" onClick={() => setRemModalOpen(false)} disabled={savingRem}>Cancel</Button>
+            <Button type="submit" disabled={savingRem}>{savingRem ? 'Saving...' : 'Save Reminder'}</Button>
           </div>
         </form>
       </Modal>
@@ -481,8 +507,8 @@ const BillsReminders = () => {
             </div>
           )}
           <div className="module-form-actions">
-            <Button variant="secondary" onClick={() => setPayReminder(null)}>Cancel</Button>
-            <Button onClick={handleConfirmMarkPaid}>Confirm Paid</Button>
+            <Button variant="secondary" onClick={() => setPayReminder(null)} disabled={payingRem}>Cancel</Button>
+            <Button onClick={handleConfirmMarkPaid} disabled={payingRem}>{payingRem ? 'Completing...' : 'Confirm Paid'}</Button>
           </div>
         </div>
       </Modal>
@@ -531,8 +557,8 @@ const BillsReminders = () => {
             </div>
           </div>
           <div className="module-form-actions">
-            <Button type="button" variant="secondary" onClick={() => setBillModalOpen(false)}>Cancel</Button>
-            <Button type="submit">Save Bill</Button>
+            <Button type="button" variant="secondary" onClick={() => setBillModalOpen(false)} disabled={savingBill}>Cancel</Button>
+            <Button type="submit" disabled={savingBill}>{savingBill ? 'Saving...' : 'Save Bill'}</Button>
           </div>
         </form>
       </Modal>

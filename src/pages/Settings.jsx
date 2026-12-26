@@ -36,33 +36,15 @@ const Settings = () => {
   } = useFinance();
   const { addToast } = useToast();
 
-  const [formData, setFormData] = useState(() => ({
-    monthlyBudget: settings?.monthlyBudget || '',
-    currency: settings?.currency || '₹',
-    theme: settings?.theme || 'light',
-    foodBudget: settings?.categoryBudgets?.Food || '',
-    shoppingBudget: settings?.categoryBudgets?.Shopping || '',
-    billsBudget: settings?.categoryBudgets?.Bills || ''
-  }));
-
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [clearing, setClearing] = useState(false);
 
-  const handleChange = (field, value) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
-  };
+  const settingsKey = `${settings?.monthlyBudget ?? ''}|${settings?.currency || '₹'}|${settings?.theme || 'light'}|${settings?.categoryBudgets?.Food ?? ''}|${settings?.categoryBudgets?.Shopping ?? ''}|${settings?.categoryBudgets?.Bills ?? ''}`;
 
-  const handleSave = (e) => {
-    e.preventDefault();
+  const handleSavePrefs = (nextPrefs) => {
     updateSettings({
       ...settings,
-      monthlyBudget: Number(formData.monthlyBudget) || 0,
-      currency: formData.currency,
-      theme: formData.theme,
-      categoryBudgets: {
-        Food: Number(formData.foodBudget) || 0,
-        Shopping: Number(formData.shoppingBudget) || 0,
-        Bills: Number(formData.billsBudget) || 0
-      }
+      ...nextPrefs
     });
     addToast('Preferences saved successfully!', 'success');
   };
@@ -126,9 +108,17 @@ const Settings = () => {
   };
 
   const handleClearConfirm = async () => {
-    await clearAllData();
-    setConfirmClearOpen(false);
-    addToast('All financial records cleared.', 'info');
+    if (clearing) return;
+    setClearing(true);
+    try {
+      await clearAllData();
+      setConfirmClearOpen(false);
+      addToast('All financial records cleared.', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to clear records.', 'error');
+    } finally {
+      setClearing(false);
+    }
   };
 
   return (
@@ -146,77 +136,11 @@ const Settings = () => {
             </div>
           </div>
 
-          <form onSubmit={handleSave} className="settings-form-body">
-            <h4 className="settings-section-title">Budget Limits</h4>
-            <div className="input-row">
-              <Input
-                label={`Overall Monthly Budget (${formData.currency})`}
-                type="number"
-                value={formData.monthlyBudget}
-                onChange={(e) => handleChange('monthlyBudget', e.target.value)}
-                placeholder="e.g. 50000"
-                style={{ flex: 1 }}
-              />
-            </div>
-
-            <div className="input-row">
-              <Input
-                label={`Food & Dining Cap (${formData.currency})`}
-                type="number"
-                value={formData.foodBudget}
-                onChange={(e) => handleChange('foodBudget', e.target.value)}
-                placeholder="e.g. 12000"
-                style={{ flex: 1 }}
-              />
-              <Input
-                label={`Shopping Cap (${formData.currency})`}
-                type="number"
-                value={formData.shoppingBudget}
-                onChange={(e) => handleChange('shoppingBudget', e.target.value)}
-                placeholder="e.g. 8000"
-                style={{ flex: 1 }}
-              />
-            </div>
-
-            <h4 className="settings-section-title" style={{ marginTop: '1.25rem' }}>Localization &amp; Appearance</h4>
-            <div className="input-row">
-              <Input
-                label="Currency Symbol"
-                type="select"
-                value={formData.currency}
-                onChange={(e) => handleChange('currency', e.target.value)}
-                options={[
-                  { label: '₹ (INR) - Indian Rupee', value: '₹' },
-                  { label: '$ (USD) - US Dollar', value: '$' },
-                  { label: '€ (EUR) - Euro', value: '€' },
-                  { label: '£ (GBP) - British Pound', value: '£' },
-                  { label: '¥ (JPY) - Japanese Yen', value: '¥' },
-                  { label: 'C$ (CAD) - Canadian Dollar', value: 'C$' },
-                  { label: 'A$ (AUD) - Australian Dollar', value: 'A$' }
-                ]}
-                style={{ flex: 1 }}
-              />
-
-              <Input
-                label="Default Theme"
-                type="select"
-                value={formData.theme}
-                onChange={(e) => handleChange('theme', e.target.value)}
-                options={[
-                  { label: 'Light Mode', value: 'light' },
-                  { label: 'Dark Mode', value: 'dark' }
-                ]}
-                style={{ flex: 1 }}
-              />
-            </div>
-
-            <div style={{ marginTop: '1.5rem', display: 'flex', justifyContent: 'flex-end' }}>
-              <Button type="submit">
-                <CheckCircle2 size={16} />
-                <span>Save Preferences</span>
-              </Button>
-            </div>
-          </form>
+          <PreferencesForm
+            key={settingsKey}
+            settings={settings}
+            onSave={handleSavePrefs}
+          />
         </Card>
 
         {/* Data Management Card */}
@@ -300,8 +224,8 @@ const Settings = () => {
           This will permanently delete all transactions, accounts, cards, bills, reminders, gift cards, and investments in this workspace. Consider exporting a JSON backup first.
         </p>
         <div className="module-form-actions">
-          <Button variant="secondary" onClick={() => setConfirmClearOpen(false)}>Cancel</Button>
-          <Button variant="danger" onClick={handleClearConfirm}>Yes, Wipe Everything</Button>
+          <Button variant="secondary" onClick={() => setConfirmClearOpen(false)} disabled={clearing}>Cancel</Button>
+          <Button variant="danger" onClick={handleClearConfirm} disabled={clearing}>{clearing ? 'Clearing...' : 'Yes, Wipe Everything'}</Button>
         </div>
       </Modal>
     </div>
@@ -309,3 +233,112 @@ const Settings = () => {
 };
 
 export default Settings;
+
+const PreferencesForm = ({ settings, onSave }) => {
+  const [formData, setFormData] = useState({
+    monthlyBudget: settings?.monthlyBudget ?? '',
+    currency: settings?.currency || '₹',
+    theme: settings?.theme || 'light',
+    foodBudget: settings?.categoryBudgets?.Food ?? '',
+    shoppingBudget: settings?.categoryBudgets?.Shopping ?? '',
+    billsBudget: settings?.categoryBudgets?.Bills ?? ''
+  });
+
+  const handleChange = (field, value) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSave({
+      monthlyBudget: Number(formData.monthlyBudget) || 0,
+      currency: formData.currency,
+      theme: formData.theme,
+      categoryBudgets: {
+        Food: Number(formData.foodBudget) || 0,
+        Shopping: Number(formData.shoppingBudget) || 0,
+        Bills: Number(formData.billsBudget) || 0
+      }
+    });
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="settings-form-body">
+      <h4 className="settings-section-title">Budget Limits</h4>
+      <div className="input-row">
+        <Input
+          label={`Overall Monthly Budget (${formData.currency})`}
+          type="number"
+          min="0"
+          step="0.01"
+          value={formData.monthlyBudget}
+          onChange={(e) => handleChange('monthlyBudget', e.target.value)}
+          placeholder="e.g. 50000"
+          style={{ flex: 1 }}
+        />
+      </div>
+
+      <div className="input-row">
+        <Input
+          label={`Food & Dining Cap (${formData.currency})`}
+          type="number"
+          min="0"
+          step="0.01"
+          value={formData.foodBudget}
+          onChange={(e) => handleChange('foodBudget', e.target.value)}
+          placeholder="e.g. 12000"
+          style={{ flex: 1 }}
+        />
+        <Input
+          label={`Shopping Cap (${formData.currency})`}
+          type="number"
+          min="0"
+          step="0.01"
+          value={formData.shoppingBudget}
+          onChange={(e) => handleChange('shoppingBudget', e.target.value)}
+          placeholder="e.g. 8000"
+          style={{ flex: 1 }}
+        />
+      </div>
+
+      <h4 className="settings-section-title" style={{ marginTop: '1.25rem' }}>Localization &amp; Appearance</h4>
+      <div className="input-row">
+        <Input
+          label="Currency Symbol"
+          type="select"
+          value={formData.currency}
+          onChange={(e) => handleChange('currency', e.target.value)}
+          options={[
+            { label: '₹ (INR) - Indian Rupee', value: '₹' },
+            { label: '$ (USD) - US Dollar', value: '$' },
+            { label: '€ (EUR) - Euro', value: '€' },
+            { label: '£ (GBP) - British Pound', value: '£' },
+            { label: '¥ (JPY) - Japanese Yen', value: '¥' },
+            { label: 'C$ (CAD) - Canadian Dollar', value: 'C$' },
+            { label: 'A$ (AUD) - Australian Dollar', value: 'A$' }
+          ]}
+          style={{ flex: 1 }}
+        />
+
+        <Input
+          label="Default Theme"
+          type="select"
+          value={formData.theme}
+          onChange={(e) => handleChange('theme', e.target.value)}
+          options={[
+            { label: 'Light Mode', value: 'light' },
+            { label: 'Dark Mode', value: 'dark' }
+          ]}
+          style={{ flex: 1 }}
+        />
+      </div>
+
+      <div style={{ marginTop: '1.5rem', display: 'flex', justifyContent: 'flex-end' }}>
+        <Button type="submit">
+          <CheckCircle2 size={16} />
+          <span>Save Preferences</span>
+        </Button>
+      </div>
+    </form>
+  );
+};

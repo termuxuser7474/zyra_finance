@@ -29,6 +29,8 @@ const GiftCards = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_GC);
   const [error, setError] = useState('');
+  const [savingGc, setSavingGc] = useState(false);
+  const [spendingGc, setSpendingGc] = useState(false);
 
   const [spendCard, setSpendCard] = useState(null);
   const [spendForm, setSpendForm] = useState({
@@ -58,6 +60,7 @@ const GiftCards = () => {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (savingGc) return;
     setError('');
     if (!form.name.trim() || !form.brand.trim()) {
       setError('Gift card name and brand are required.');
@@ -73,22 +76,30 @@ const GiftCards = () => {
       ? maskNumber(form.cardNumberRaw.trim(), 4)
       : form.cardNumberMasked;
 
-    await saveGiftCard({
-      id: form.id || undefined,
-      name: form.name.trim(),
-      brand: form.brand.trim(),
-      initialValue: valCheck.value,
-      cardNumberMasked: masked,
-      purchaseDate: form.purchaseDate,
-      expiryDate: form.expiryDate,
-      notes: form.notes.trim()
-    });
-    addToast(form.id ? 'Gift card updated.' : 'Gift card added!', 'success');
-    setModalOpen(false);
+    setSavingGc(true);
+    try {
+      await saveGiftCard({
+        id: form.id || undefined,
+        name: form.name.trim(),
+        brand: form.brand.trim(),
+        initialValue: valCheck.value,
+        cardNumberMasked: masked,
+        purchaseDate: form.purchaseDate,
+        expiryDate: form.expiryDate,
+        notes: form.notes.trim()
+      });
+      addToast(form.id ? 'Gift card updated.' : 'Gift card added!', 'success');
+      setModalOpen(false);
+    } catch (err) {
+      setError(err?.message || 'Failed to save gift card.');
+    } finally {
+      setSavingGc(false);
+    }
   };
 
   const handleRecordSpend = async (e) => {
     e.preventDefault();
+    if (spendingGc) return;
     setSpendError('');
     const amtCheck = validateMoney(spendForm.amount, { label: 'Spend amount' });
     if (!amtCheck.valid) {
@@ -100,23 +111,30 @@ const GiftCards = () => {
       return;
     }
 
-    await addTransaction({
-      amount: amtCheck.value,
-      type: 'Debit',
-      txKind: 'gift_card_spend',
-      paymentInstrument: 'gift_card',
-      giftCardId: spendCard.id,
-      category: spendForm.category,
-      date: new Date(`${spendForm.date}T12:00`).toISOString(),
-      paymentMode: 'Gift Card',
-      transactionNature: 'Online',
-      description: spendForm.description.trim() || `Gift Card Spend: ${spendCard.name}`,
-      forWhom: 'Self',
-      split: { enabled: false, isFullDebt: false, totalPeople: 2, paidBy: 'You', owes: [] }
-    });
-    addToast('Gift card spend recorded (bank accounts untouched).', 'success');
-    setSpendCard(null);
-    setSpendForm({ amount: '', category: 'Shopping', description: '', date: new Date().toISOString().slice(0, 10) });
+    setSpendingGc(true);
+    try {
+      await addTransaction({
+        amount: amtCheck.value,
+        type: 'Debit',
+        txKind: 'gift_card_spend',
+        paymentInstrument: 'gift_card',
+        giftCardId: spendCard.id,
+        category: spendForm.category,
+        date: new Date(`${spendForm.date}T12:00`).toISOString(),
+        paymentMode: 'Gift Card',
+        transactionNature: 'Online',
+        description: spendForm.description.trim() || `Gift Card Spend: ${spendCard.name}`,
+        forWhom: 'Self',
+        split: { enabled: false, isFullDebt: false, totalPeople: 2, paidBy: 'You', owes: [] }
+      });
+      addToast('Gift card spend recorded (bank accounts untouched).', 'success');
+      setSpendCard(null);
+      setSpendForm({ amount: '', category: 'Shopping', description: '', date: new Date().toISOString().slice(0, 10) });
+    } catch (err) {
+      setSpendError(err?.message || 'Failed to record gift card spend.');
+    } finally {
+      setSpendingGc(false);
+    }
   };
 
   const gcHistory = transactions
@@ -318,8 +336,8 @@ const GiftCards = () => {
             </div>
           </div>
           <div className="module-form-actions">
-            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button type="submit">Save Gift Card</Button>
+            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)} disabled={savingGc}>Cancel</Button>
+            <Button type="submit" disabled={savingGc}>{savingGc ? 'Saving...' : 'Save Gift Card'}</Button>
           </div>
         </form>
       </Modal>
@@ -352,8 +370,8 @@ const GiftCards = () => {
             </div>
           </div>
           <div className="module-form-actions">
-            <Button type="button" variant="secondary" onClick={() => setSpendCard(null)}>Cancel</Button>
-            <Button type="submit">Record Spend</Button>
+            <Button type="button" variant="secondary" onClick={() => setSpendCard(null)} disabled={spendingGc}>Cancel</Button>
+            <Button type="submit" disabled={spendingGc}>{spendingGc ? 'Recording...' : 'Record Spend'}</Button>
           </div>
         </form>
       </Modal>

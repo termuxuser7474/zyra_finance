@@ -207,14 +207,32 @@ export const FinanceProvider = ({ children }) => {
   }, [user, getSetter]);
 
   // --------- TRANSACTIONS ---------
+  const formatFirestoreError = (err, label = 'cloud') => {
+    const isPerm = err?.code === 'permission-denied' || String(err?.message || '').toLowerCase().includes('permission');
+    if (isPerm) {
+      return `Firestore permission denied (${label}). Verify firestore.rules is published in Firebase Console -> Firestore Database -> Rules.`;
+    }
+    return err?.message || `Failed to save ${label}.`;
+  };
+
   const addTransaction = useCallback(async (transaction) => {
+    const existing = transaction.id ? transactions.find((t) => t.id === transaction.id) : null;
     const tx = {
       ...transaction,
       id: transaction.id || uuidv4(),
       transactionNumber: transaction.transactionNumber || `TX-${Date.now().toString().slice(-4)}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`,
-      createdAt: transaction.createdAt || Date.now(),
+      createdAt: existing?.createdAt ?? transaction.createdAt ?? Date.now(),
+      updatedAt: Date.now(),
       amount: fromMinor(toMinor(transaction.amount))
     };
+
+    if (user) {
+      try {
+        await storageService.saveFirestoreTransaction(user.uid, tx);
+      } catch (err) {
+        throw new Error(formatFirestoreError(err, 'transactions'));
+      }
+    }
 
     setTransactions((prev) => {
       const updated = [tx, ...prev.filter((t) => t.id !== tx.id)];
@@ -223,92 +241,111 @@ export const FinanceProvider = ({ children }) => {
       return sorted;
     });
 
-    if (user) {
-      await storageService.saveFirestoreTransaction(user.uid, tx);
-    }
     return tx;
-  }, [user]);
+  }, [user, transactions]);
 
   const updateTransaction = useCallback(async (id, updatedData) => {
-    let targetTransaction = null;
+    const existing = transactions.find((t) => t.id === id);
+    if (!existing) {
+      throw new Error('Transaction not found.');
+    }
+
+    const targetTransaction = {
+      ...existing,
+      ...updatedData,
+      id,
+      createdAt: existing.createdAt ?? updatedData.createdAt ?? Date.now(),
+      amount: fromMinor(toMinor(updatedData.amount ?? existing.amount)),
+      updatedAt: Date.now(),
+      transactionNumber: updatedData.transactionNumber || existing.transactionNumber || `TX-${Date.now().toString().slice(-4)}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`
+    };
+
+    if (user) {
+      try {
+        await storageService.saveFirestoreTransaction(user.uid, targetTransaction);
+      } catch (err) {
+        throw new Error(formatFirestoreError(err, 'transactions'));
+      }
+    }
 
     setTransactions((prev) => {
-      const updated = prev.map((t) => {
-        if (t.id === id) {
-          const newT = {
-            ...t,
-            ...updatedData,
-            id,
-            amount: fromMinor(toMinor(updatedData.amount ?? t.amount)),
-            updatedAt: Date.now()
-          };
-          if (!newT.transactionNumber) {
-            newT.transactionNumber = `TX-${Date.now().toString().slice(-4)}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`;
-          }
-          targetTransaction = newT;
-          return newT;
-        }
-        return t;
-      });
+      const updated = prev.map((t) => (t.id === id ? targetTransaction : t));
       const sorted = sortByRecent(updated);
       if (!user) storageService.saveLocalTransactions(sorted);
       return sorted;
     });
 
-    if (user && targetTransaction) {
-      await storageService.saveFirestoreTransaction(user.uid, targetTransaction);
-    }
     return targetTransaction;
-  }, [user]);
+  }, [user, transactions]);
 
   const deleteTransaction = useCallback(async (id) => {
+    const deletedTx = transactions.find((t) => t.id === id);
+    if (!deletedTx) return;
+
     let reversedTx = null;
+    if (deletedTx.settledTransactionId != null) {
+      const orig = transactions.find((t) => t.id === deletedTx.settledTransactionId);
+      if (orig?.split?.owes && orig.split.owes[deletedTx.settledOweIndex]) {
+        const newOwes = [...orig.split.owes];
+        newOwes[deletedTx.settledOweIndex] = {
+          ...newOwes[deletedTx.settledOweIndex],
+          settled: false
+        };
+        reversedTx = {
+          ...orig,
+          split: { ...orig.split, owes: newOwes },
+          createdAt: orig.createdAt ?? Date.now(),
+          updatedAt: Date.now()
+        };
+      }
+    }
+
+    if (user) {
+      try {
+        await storageService.deleteFirestoreTransaction(user.uid, id);
+        if (reversedTx) {
+          await storageService.saveFirestoreTransaction(user.uid, reversedTx);
+        }
+      } catch (err) {
+        throw new Error(formatFirestoreError(err, 'transactions'));
+      }
+    }
 
     setTransactions((prev) => {
-      const deletedTx = prev.find((t) => t.id === id);
       let updated = prev.filter((t) => t.id !== id);
-
-      if (deletedTx && deletedTx.settledTransactionId != null) {
-        updated = updated.map((t) => {
-          if (t.id === deletedTx.settledTransactionId && t.split?.owes) {
-            const newOwes = [...t.split.owes];
-            if (newOwes[deletedTx.settledOweIndex]) {
-              newOwes[deletedTx.settledOweIndex] = {
-                ...newOwes[deletedTx.settledOweIndex],
-                settled: false
-              };
-            }
-            reversedTx = { ...t, split: { ...t.split, owes: newOwes } };
-            return reversedTx;
-          }
-          return t;
-        });
+      if (reversedTx) {
+        updated = updated.map((t) => (t.id === reversedTx.id ? reversedTx : t));
       }
-
       if (!user) storageService.saveLocalTransactions(updated);
       return updated;
     });
-
-    if (user) {
-      await storageService.deleteFirestoreTransaction(user.uid, id);
-      if (reversedTx) {
-        await storageService.saveFirestoreTransaction(user.uid, reversedTx);
-      }
-    }
-  }, [user]);
+  }, [user, transactions]);
 
   const settleDebtTransaction = useCallback(async (debt) => {
     let originalTxToSave = null;
+    const orig = transactions.find((t) => t.id === debt.transactionId);
+    if (orig?.split?.owes && orig.split.owes[debt.oweIndex]) {
+      const newOwes = [...orig.split.owes];
+      newOwes[debt.oweIndex] = { ...newOwes[debt.oweIndex], settled: true };
+      originalTxToSave = {
+        ...orig,
+        split: { ...orig.split, owes: newOwes },
+        createdAt: orig.createdAt ?? Date.now(),
+        updatedAt: Date.now()
+      };
+    }
+
     const settlementTx = {
       id: `settle-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       amount: fromMinor(toMinor(debt.amount)),
       type: 'Credit',
       txKind: 'income',
       paymentInstrument: debt.customPaymentMode === 'Cash' ? 'cash' : 'bank',
-      accountId: debt.customAccountId || (debt.customPaymentMode === 'Cash' ? DEFAULT_CASH_ACCOUNT_ID : undefined),
+      accountId: debt.customAccountId || (debt.customPaymentMode === 'Cash' ? DEFAULT_CASH_ACCOUNT_ID : ''),
       category: 'Other',
       date: new Date().toISOString(),
       createdAt: Date.now(),
+      updatedAt: Date.now(),
       description: `Received money from ${debt.name} for split: ${debt.description || 'Debt'} (Ref: ${debt.transactionNumber || debt.transactionId})`,
       paymentMode: debt.customPaymentMode || 'Cash',
       transactionNature: debt.customTransactionNature || 'Offline',
@@ -318,30 +355,27 @@ export const FinanceProvider = ({ children }) => {
       transactionNumber: `TX-${Date.now().toString().slice(-4)}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`
     };
 
+    if (user) {
+      try {
+        const toSave = [settlementTx];
+        if (originalTxToSave) toSave.push(originalTxToSave);
+        await storageService.bulkSaveFirestoreTransactions(user.uid, toSave);
+      } catch (err) {
+        throw new Error(formatFirestoreError(err, 'transactions'));
+      }
+    }
+
     setTransactions((prev) => {
-      const updated = prev.map((t) => {
-        if (t.id === debt.transactionId && t.split?.owes) {
-          const newOwes = [...t.split.owes];
-          if (newOwes[debt.oweIndex]) {
-            newOwes[debt.oweIndex] = { ...newOwes[debt.oweIndex], settled: true };
-          }
-          originalTxToSave = { ...t, split: { ...t.split, owes: newOwes } };
-          return originalTxToSave;
-        }
-        return t;
-      });
+      const updated = originalTxToSave
+        ? prev.map((t) => (t.id === originalTxToSave.id ? originalTxToSave : t))
+        : prev;
       const sorted = sortByRecent([settlementTx, ...updated]);
       if (!user) storageService.saveLocalTransactions(sorted);
       return sorted;
     });
 
-    if (user) {
-      const toSave = [settlementTx];
-      if (originalTxToSave) toSave.push(originalTxToSave);
-      await storageService.bulkSaveFirestoreTransactions(user.uid, toSave);
-    }
     return settlementTx;
-  }, [user]);
+  }, [user, transactions]);
 
   // --------- INTERNAL TRANSFERS (Bank <-> Bank, Bank <-> Cash) ---------
   const recordTransfer = useCallback(async ({ fromAccountId, toAccountId, amount, date, description, paymentMode = 'Net Banking' }) => {
@@ -616,12 +650,16 @@ export const FinanceProvider = ({ children }) => {
     const sortedTx = sortByRecent(portfolio.transactions);
 
     if (user) {
-      await Promise.all([
-        storageService.bulkSaveFirestoreTransactions(user.uid, sortedTx),
-        ...COLLECTIONS.map((col) =>
-          storageService.bulkSaveFirestoreDocs(user.uid, col, portfolio[col] || [])
-        )
-      ]);
+      try {
+        await Promise.all([
+          storageService.bulkSaveFirestoreTransactions(user.uid, sortedTx),
+          ...COLLECTIONS.map((col) =>
+            storageService.bulkSaveFirestoreDocs(user.uid, col, portfolio[col] || [])
+          )
+        ]);
+      } catch (err) {
+        throw new Error(formatFirestoreError(err, 'starter portfolio'));
+      }
     }
 
     setTransactions(sortedTx);

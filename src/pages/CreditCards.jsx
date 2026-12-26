@@ -69,6 +69,9 @@ const CreditCards = () => {
   const [cardModalOpen, setCardModalOpen] = useState(false);
   const [cardForm, setCardForm] = useState(EMPTY_CARD);
   const [cardError, setCardError] = useState('');
+  const [savingCard, setSavingCard] = useState(false);
+  const [payingCard, setPayingCard] = useState(false);
+  const [savingStmt, setSavingStmt] = useState(false);
 
   const [payModalCard, setPayModalCard] = useState(null);
   const [payForm, setPayForm] = useState({
@@ -121,6 +124,7 @@ const CreditCards = () => {
 
   const handleSaveCard = async (e) => {
     e.preventDefault();
+    if (savingCard) return;
     setCardError('');
 
     if (!cardForm.issuer.trim() || !cardForm.cardName.trim()) {
@@ -144,25 +148,32 @@ const CreditCards = () => {
       ? maskNumber(cardForm.cardNumberRaw.trim(), 4)
       : cardForm.cardNumberMasked;
 
-    await saveCreditCard({
-      id: cardForm.id || undefined,
-      issuer: cardForm.issuer.trim(),
-      cardName: cardForm.cardName.trim(),
-      cardNumberMasked: masked,
-      cardType: cardForm.cardType,
-      creditLimit: limCheck.value,
-      openingOutstanding: openCheck.value,
-      billingCycleDay: Math.min(31, Math.max(1, Number(cardForm.billingCycleDay) || 15)),
-      statementDate: Math.min(31, Math.max(1, Number(cardForm.statementDate) || 16)),
-      dueDateDay: Math.min(31, Math.max(1, Number(cardForm.dueDateDay) || 5)),
-      minDuePercent: cardForm.minDuePercent !== '' ? Math.min(100, Math.max(0, Number(cardForm.minDuePercent))) : null,
-      annualFee: Math.max(0, Number(cardForm.annualFee) || 0),
-      color: cardForm.color,
-      active: Boolean(cardForm.active)
-    });
+    setSavingCard(true);
+    try {
+      await saveCreditCard({
+        id: cardForm.id || undefined,
+        issuer: cardForm.issuer.trim(),
+        cardName: cardForm.cardName.trim(),
+        cardNumberMasked: masked,
+        cardType: cardForm.cardType,
+        creditLimit: limCheck.value,
+        openingOutstanding: openCheck.value,
+        billingCycleDay: Math.min(31, Math.max(1, Number(cardForm.billingCycleDay) || 15)),
+        statementDate: Math.min(31, Math.max(1, Number(cardForm.statementDate) || 16)),
+        dueDateDay: Math.min(31, Math.max(1, Number(cardForm.dueDateDay) || 5)),
+        minDuePercent: cardForm.minDuePercent !== '' ? Math.min(100, Math.max(0, Number(cardForm.minDuePercent))) : null,
+        annualFee: Math.max(0, Number(cardForm.annualFee) || 0),
+        color: cardForm.color,
+        active: Boolean(cardForm.active)
+      });
 
-    addToast(cardForm.id ? 'Credit card updated.' : 'Credit card added!', 'success');
-    setCardModalOpen(false);
+      addToast(cardForm.id ? 'Credit card updated.' : 'Credit card added!', 'success');
+      setCardModalOpen(false);
+    } catch (err) {
+      setCardError(err?.message || 'Failed to save credit card.');
+    } finally {
+      setSavingCard(false);
+    }
   };
 
   const openPayModal = (card) => {
@@ -178,6 +189,7 @@ const CreditCards = () => {
 
   const handlePaySubmit = async (e) => {
     e.preventDefault();
+    if (payingCard) return;
     setPayError('');
 
     const amtCheck = validateMoney(payForm.amount, { label: 'Payment amount' });
@@ -190,6 +202,7 @@ const CreditCards = () => {
       return;
     }
 
+    setPayingCard(true);
     try {
       await recordCreditCardPayment({
         creditCardId: payModalCard.id,
@@ -202,6 +215,8 @@ const CreditCards = () => {
       setPayModalCard(null);
     } catch (err) {
       setPayError(err?.message || 'Payment failed.');
+    } finally {
+      setPayingCard(false);
     }
   };
 
@@ -221,34 +236,41 @@ const CreditCards = () => {
   };
 
   const handleSaveStatement = async () => {
-    if (!activeStatement) return;
-    await saveStatement({
-      creditCardId: activeStatement.creditCardId,
-      cardName: activeStatement.cardName,
-      issuer: activeStatement.issuer,
-      maskedNumber: activeStatement.maskedNumber,
-      periodLabel: activeStatement.periodLabel,
-      startDate: activeStatement.startDate,
-      endDate: activeStatement.endDate,
-      totalCharges: activeStatement.totalCharges,
-      totalPayments: activeStatement.totalPayments,
-      totalAmount: activeStatement.totalAmount,
-      minimumDue: activeStatement.minimumDue,
-      minDuePercent: activeStatement.minDuePercent,
-      transactionCount: activeStatement.transactionCount,
-      generatedAt: activeStatement.generatedAt,
-      transactions: activeStatement.transactions.map((t) => ({
-        id: t.id,
-        date: t.date,
-        merchant: t.merchant || '',
-        category: t.category || '',
-        description: t.description || '',
-        amount: t.amount,
-        txKind: t.txKind || (t.type === 'Credit' ? 'income' : 'expense'),
-        type: t.type
-      }))
-    });
-    addToast('Statement snapshot saved to history!', 'success');
+    if (!activeStatement || savingStmt) return;
+    setSavingStmt(true);
+    try {
+      await saveStatement({
+        creditCardId: activeStatement.creditCardId,
+        cardName: activeStatement.cardName,
+        issuer: activeStatement.issuer,
+        maskedNumber: activeStatement.maskedNumber,
+        periodLabel: activeStatement.periodLabel,
+        startDate: activeStatement.startDate,
+        endDate: activeStatement.endDate,
+        totalCharges: activeStatement.totalCharges,
+        totalPayments: activeStatement.totalPayments,
+        totalAmount: activeStatement.totalAmount,
+        minimumDue: activeStatement.minimumDue,
+        minDuePercent: activeStatement.minDuePercent,
+        transactionCount: activeStatement.transactionCount,
+        generatedAt: activeStatement.generatedAt,
+        transactions: activeStatement.transactions.map((t) => ({
+          id: t.id,
+          date: t.date,
+          merchant: t.merchant || '',
+          category: t.category || '',
+          description: t.description || '',
+          amount: t.amount,
+          txKind: t.txKind || (t.type === 'Credit' ? 'income' : 'expense'),
+          type: t.type
+        }))
+      });
+      addToast('Statement snapshot saved to history!', 'success');
+    } catch (err) {
+      addToast(err?.message || 'Failed to save statement snapshot.', 'error');
+    } finally {
+      setSavingStmt(false);
+    }
   };
 
   const toggleBnplSettled = async (tx) => {
@@ -460,7 +482,7 @@ const CreditCards = () => {
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{activeStatement.periodLabel}</span>
                 </div>
                 <div className="module-toolbar-actions">
-                  <Button variant="secondary" onClick={handleSaveStatement}>Save Snapshot</Button>
+                  <Button variant="secondary" onClick={handleSaveStatement} disabled={savingStmt}>{savingStmt ? 'Saving...' : 'Save Snapshot'}</Button>
                   <Button variant="secondary" onClick={() => exportStatementToCSV(activeStatement)}>
                     <Download size={14} /> CSV
                   </Button>
@@ -695,8 +717,8 @@ const CreditCards = () => {
             </div>
           </div>
           <div className="module-form-actions">
-            <Button type="button" variant="secondary" onClick={() => setCardModalOpen(false)}>Cancel</Button>
-            <Button type="submit">Save Card</Button>
+            <Button type="button" variant="secondary" onClick={() => setCardModalOpen(false)} disabled={savingCard}>Cancel</Button>
+            <Button type="submit" disabled={savingCard}>{savingCard ? 'Saving...' : 'Save Card'}</Button>
           </div>
         </form>
       </Modal>
@@ -732,8 +754,8 @@ const CreditCards = () => {
             </div>
           </div>
           <div className="module-form-actions">
-            <Button type="button" variant="secondary" onClick={() => setPayModalCard(null)}>Cancel</Button>
-            <Button type="submit">Record Payment</Button>
+            <Button type="button" variant="secondary" onClick={() => setPayModalCard(null)} disabled={payingCard}>Cancel</Button>
+            <Button type="submit" disabled={payingCard}>{payingCard ? 'Paying...' : 'Record Payment'}</Button>
           </div>
         </form>
       </Modal>
