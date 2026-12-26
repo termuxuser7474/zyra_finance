@@ -134,11 +134,24 @@ export const FinanceProvider = ({ children }) => {
     const setter = getSetter(colName);
     if (!setter) return null;
 
+    const currentList = {
+      accounts,
+      paymentApps,
+      creditCards,
+      bills,
+      reminders,
+      giftCards,
+      investments,
+      statements
+    }[colName] || [];
+
+    const existing = item.id ? currentList.find((x) => x.id === item.id) : null;
+
     const record = {
       ...item,
       id: item.id || `${colName.slice(0, 3)}-${uuidv4().slice(0, 8)}`,
       updatedAt: Date.now(),
-      createdAt: item.createdAt || Date.now()
+      createdAt: existing?.createdAt ?? item.createdAt ?? Date.now()
     };
 
     if (user) {
@@ -147,7 +160,7 @@ export const FinanceProvider = ({ children }) => {
         await storageService.saveFirestoreDoc(user.uid, colName, record);
       } catch (err) {
         const msg = err?.code === 'permission-denied' || String(err?.message || '').toLowerCase().includes('permission')
-          ? 'Firestore permission denied. Publish the updated firestore.rules in Firebase Console -> Firestore Database -> Rules.'
+          ? `Firestore permission denied (${colName}). Verify firestore.rules is published in Firebase Console -> Firestore Database -> Rules.`
           : (err?.message || 'Failed to save to cloud.');
         throw new Error(msg);
       }
@@ -169,7 +182,7 @@ export const FinanceProvider = ({ children }) => {
       return updated;
     });
     return record;
-  }, [user, getSetter]);
+  }, [user, getSetter, accounts, paymentApps, creditCards, bills, reminders, giftCards, investments, statements]);
 
   const deleteItem = useCallback(async (colName, id) => {
     const setter = getSetter(colName);
