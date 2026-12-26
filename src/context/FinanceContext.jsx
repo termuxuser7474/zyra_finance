@@ -141,18 +141,33 @@ export const FinanceProvider = ({ children }) => {
       createdAt: item.createdAt || Date.now()
     };
 
+    if (user) {
+      try {
+        // Wait for Firestore confirmation BEFORE mutating UI state so failed writes never leave ghost duplicates
+        await storageService.saveFirestoreDoc(user.uid, colName, record);
+      } catch (err) {
+        const msg = err?.code === 'permission-denied' || String(err?.message || '').toLowerCase().includes('permission')
+          ? 'Firestore permission denied. Publish the updated firestore.rules in Firebase Console -> Firestore Database -> Rules.'
+          : (err?.message || 'Failed to save to cloud.');
+        throw new Error(msg);
+      }
+      setter((prev) => {
+        const exists = prev.some((x) => x.id === record.id);
+        return exists
+          ? prev.map((x) => (x.id === record.id ? { ...x, ...record } : x))
+          : [record, ...prev];
+      });
+      return record;
+    }
+
     setter((prev) => {
       const exists = prev.some((x) => x.id === record.id);
       const updated = exists
         ? prev.map((x) => (x.id === record.id ? { ...x, ...record } : x))
         : [record, ...prev];
-      if (!user) storageService.saveLocalCollection(colName, updated);
+      storageService.saveLocalCollection(colName, updated);
       return updated;
     });
-
-    if (user) {
-      await storageService.saveFirestoreDoc(user.uid, colName, record);
-    }
     return record;
   }, [user, getSetter]);
 
@@ -160,15 +175,22 @@ export const FinanceProvider = ({ children }) => {
     const setter = getSetter(colName);
     if (!setter || !id) return;
 
+    if (user) {
+      try {
+        await storageService.deleteFirestoreDoc(user.uid, colName, id);
+      } catch (err) {
+        const msg = err?.code === 'permission-denied' || String(err?.message || '').toLowerCase().includes('permission')
+          ? 'Firestore permission denied. Publish the updated firestore.rules in Firebase Console -> Firestore Database -> Rules.'
+          : (err?.message || 'Failed to delete from cloud.');
+        throw new Error(msg);
+      }
+    }
+
     setter((prev) => {
       const updated = prev.filter((x) => x.id !== id);
       if (!user) storageService.saveLocalCollection(colName, updated);
       return updated;
     });
-
-    if (user) {
-      await storageService.deleteFirestoreDoc(user.uid, colName, id);
-    }
   }, [user, getSetter]);
 
   // --------- TRANSACTIONS ---------

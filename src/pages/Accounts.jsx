@@ -58,6 +58,9 @@ const Accounts = () => {
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [accForm, setAccForm] = useState(EMPTY_ACCOUNT);
   const [accError, setAccError] = useState('');
+  const [savingAcc, setSavingAcc] = useState(false);
+  const [savingTr, setSavingTr] = useState(false);
+  const [savingCash, setSavingCash] = useState(false);
 
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [trForm, setTrForm] = useState({
@@ -133,6 +136,7 @@ const Accounts = () => {
 
   const handleSaveAccount = async (e) => {
     e.preventDefault();
+    if (savingAcc) return;
     setAccError('');
 
     if (!accForm.name.trim()) {
@@ -168,12 +172,15 @@ const Accounts = () => {
       isCash: accForm.accountType === 'cash'
     };
 
+    setSavingAcc(true);
     try {
       await saveAccount(payload);
       addToast(accForm.id ? 'Account updated!' : 'Account added successfully!', 'success');
       setAccountModalOpen(false);
     } catch (err) {
       setAccError(err?.message || 'Failed to save account.');
+    } finally {
+      setSavingAcc(false);
     }
   };
 
@@ -193,6 +200,7 @@ const Accounts = () => {
 
   const handleSaveTransfer = async (e) => {
     e.preventDefault();
+    if (savingTr) return;
     setTrError('');
 
     const amtCheck = validateMoney(trForm.amount, { label: 'Transfer amount' });
@@ -209,6 +217,7 @@ const Accounts = () => {
       return;
     }
 
+    setSavingTr(true);
     try {
       await recordTransfer({
         ...trForm,
@@ -218,50 +227,60 @@ const Accounts = () => {
       setTransferModalOpen(false);
     } catch (err) {
       setTrError(err?.message || 'Transfer failed.');
+    } finally {
+      setSavingTr(false);
     }
   };
 
   const handleSaveCashTx = async (e) => {
     e.preventDefault();
+    if (savingCash) return;
     const amtCheck = validateMoney(cashTxForm.amount, { label: 'Cash amount' });
     if (!amtCheck.valid) {
       addToast(amtCheck.error, 'error');
       return;
     }
 
-    // Ensure Cash Wallet exists
-    if (!cashWallet) {
-      await saveAccount({
-        id: DEFAULT_CASH_ACCOUNT_ID,
-        bankName: 'Physical Wallet',
-        name: 'Cash Wallet',
-        holderName: 'Self',
-        accountType: 'cash',
-        openingBalance: 0,
-        color: '#10B981',
-        active: true,
-        isCash: true
+    setSavingCash(true);
+    try {
+      // Ensure Cash Wallet exists
+      if (!cashWallet) {
+        await saveAccount({
+          id: DEFAULT_CASH_ACCOUNT_ID,
+          bankName: 'Physical Wallet',
+          name: 'Cash Wallet',
+          holderName: 'Self',
+          accountType: 'cash',
+          openingBalance: 0,
+          color: '#10B981',
+          active: true,
+          isCash: true
+        });
+      }
+
+      await addTransaction({
+        amount: amtCheck.value,
+        type: cashTxForm.mode === 'income' ? 'Credit' : 'Debit',
+        txKind: cashTxForm.mode === 'income' ? 'income' : 'expense',
+        paymentInstrument: 'cash',
+        accountId: DEFAULT_CASH_ACCOUNT_ID,
+        category: cashTxForm.mode === 'income' ? 'Other' : cashTxForm.category,
+        date: new Date(`${cashTxForm.date}T12:00`).toISOString(),
+        paymentMode: 'Cash',
+        transactionNature: 'Offline',
+        description: cashTxForm.description.trim() || `Cash ${cashTxForm.mode === 'income' ? 'Inflow' : 'Expense'}`,
+        forWhom: 'Self',
+        split: { enabled: false, isFullDebt: false, totalPeople: 2, paidBy: 'You', owes: [] }
       });
+
+      addToast(`Cash ${cashTxForm.mode} recorded!`, 'success');
+      setCashTxModalOpen(false);
+      setCashTxForm({ mode: 'expense', amount: '', category: 'Food', description: '', date: new Date().toISOString().slice(0, 10) });
+    } catch (err) {
+      addToast(err?.message || 'Failed to record cash entry.', 'error');
+    } finally {
+      setSavingCash(false);
     }
-
-    await addTransaction({
-      amount: amtCheck.value,
-      type: cashTxForm.mode === 'income' ? 'Credit' : 'Debit',
-      txKind: cashTxForm.mode === 'income' ? 'income' : 'expense',
-      paymentInstrument: 'cash',
-      accountId: DEFAULT_CASH_ACCOUNT_ID,
-      category: cashTxForm.mode === 'income' ? 'Other' : cashTxForm.category,
-      date: new Date(`${cashTxForm.date}T12:00`).toISOString(),
-      paymentMode: 'Cash',
-      transactionNature: 'Offline',
-      description: cashTxForm.description.trim() || `Cash ${cashTxForm.mode === 'income' ? 'Inflow' : 'Expense'}`,
-      forWhom: 'Self',
-      split: { enabled: false, isFullDebt: false, totalPeople: 2, paidBy: 'You', owes: [] }
-    });
-
-    addToast(`Cash ${cashTxForm.mode} recorded!`, 'success');
-    setCashTxModalOpen(false);
-    setCashTxForm({ mode: 'expense', amount: '', category: 'Food', description: '', date: new Date().toISOString().slice(0, 10) });
   };
 
   const handleDeleteConfirm = async () => {
@@ -687,8 +706,8 @@ const Accounts = () => {
           </div>
 
           <div className="module-form-actions">
-            <Button type="button" variant="secondary" onClick={() => setAccountModalOpen(false)}>Cancel</Button>
-            <Button type="submit">Save Account</Button>
+            <Button type="button" variant="secondary" onClick={() => setAccountModalOpen(false)} disabled={savingAcc}>Cancel</Button>
+            <Button type="submit" disabled={savingAcc}>{savingAcc ? 'Saving...' : 'Save Account'}</Button>
           </div>
         </form>
       </Modal>
@@ -762,8 +781,8 @@ const Accounts = () => {
             </div>
           </div>
           <div className="module-form-actions">
-            <Button type="button" variant="secondary" onClick={() => setTransferModalOpen(false)}>Cancel</Button>
-            <Button type="submit">Record Transfer</Button>
+            <Button type="button" variant="secondary" onClick={() => setTransferModalOpen(false)} disabled={savingTr}>Cancel</Button>
+            <Button type="submit" disabled={savingTr}>{savingTr ? 'Recording...' : 'Record Transfer'}</Button>
           </div>
         </form>
       </Modal>
@@ -823,8 +842,8 @@ const Accounts = () => {
             </div>
           </div>
           <div className="module-form-actions">
-            <Button type="button" variant="secondary" onClick={() => setCashTxModalOpen(false)}>Cancel</Button>
-            <Button type="submit">Save Cash Entry</Button>
+            <Button type="button" variant="secondary" onClick={() => setCashTxModalOpen(false)} disabled={savingCash}>Cancel</Button>
+            <Button type="submit" disabled={savingCash}>{savingCash ? 'Saving...' : 'Save Cash Entry'}</Button>
           </div>
         </form>
       </Modal>
