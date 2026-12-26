@@ -1,5 +1,5 @@
 import { formatMoney, toMinor, fromMinor } from './money.js';
-import { classifyTransaction } from './financeEngine.js';
+import { classifyTransaction, parseLocalDate } from './financeEngine.js';
 
 export const formatCurrency = (amount, currencySymbol = '₹', opts = {}) => {
   return formatMoney(amount, currencySymbol, { mode: 'auto', ...opts });
@@ -49,8 +49,9 @@ export const groupByMonth = (transactions) => {
     const info = classifyTransaction(tx);
     if (!info.isIncome && !info.isExpense) return;
 
-    const date = new Date(tx.date);
-    if (Number.isNaN(date.getTime())) return;
+    if (!tx.date) return;
+    const date = parseLocalDate(tx.date);
+    if (!date || Number.isNaN(date.getTime())) return;
     const sortKey = date.getFullYear() * 100 + date.getMonth();
     const monthYear = date.toLocaleString('en-IN', { month: 'short', year: 'numeric' });
 

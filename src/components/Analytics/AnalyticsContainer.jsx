@@ -1,10 +1,11 @@
 import React, { useMemo } from 'react';
 import {
-  PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend,
+  PieChart, Pie, Tooltip, ResponsiveContainer, Legend,
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
   AreaChart, Area
 } from 'recharts';
 import Card from '../ui/Card';
+import Button from '../ui/Button';
 import { useFinance } from '../../context/FinanceContext';
 import {
   groupByCategory,
@@ -23,6 +24,16 @@ import './AnalyticsContainer.css';
 import { BarChart as BarChartIcon, TrendingUp, TrendingDown, PiggyBank, Scale } from 'lucide-react';
 
 const PALETTE = ['#4F46E5', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#06B6D4', '#F97316'];
+
+const formatAxisTick = (val, curr) => {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return `${curr}0`;
+  const abs = Math.abs(num);
+  const sign = num < 0 ? '-' : '';
+  if (abs >= 100000) return `${sign}${curr}${(abs / 100000).toFixed(1)}L`;
+  if (abs >= 1000) return `${sign}${curr}${(abs / 1000).toFixed(0)}k`;
+  return `${sign}${curr}${abs}`;
+};
 
 const CustomTooltip = ({ active, payload, currency = '₹' }) => {
   if (active && payload && payload.length) {
@@ -47,7 +58,11 @@ const CustomTooltip = ({ active, payload, currency = '₹' }) => {
   return null;
 };
 
-const AnalyticsContainer = ({ transactions }) => {
+const ChartEmpty = ({ message }) => (
+  <div className="chart-empty-state">{message}</div>
+);
+
+const AnalyticsContainer = ({ transactions, hasActiveFilters = false, onResetFilters }) => {
   const {
     transactions: allTransactions,
     accounts,
@@ -62,9 +77,26 @@ const AnalyticsContainer = ({ transactions }) => {
   } = useFinance();
   const curr = settings?.currency || '₹';
 
-  const categoryData = useMemo(() => groupByCategory(transactions), [transactions]);
+  const categoryData = useMemo(() => {
+    return groupByCategory(transactions).map((entry) => ({
+      ...entry,
+      fill: getCategoryConfig(entry.name).color,
+      stroke: 'var(--bg-card)',
+      strokeWidth: 2
+    }));
+  }, [transactions]);
+
   const monthlyData = useMemo(() => groupByMonth(transactions), [transactions]);
-  const paymentData = useMemo(() => groupByPaymentMode(transactions), [transactions]);
+
+  const paymentData = useMemo(() => {
+    return groupByPaymentMode(transactions).map((entry, index) => ({
+      ...entry,
+      fill: PALETTE[index % PALETTE.length],
+      stroke: 'var(--bg-card)',
+      strokeWidth: 2
+    }));
+  }, [transactions]);
+
   const natureData = useMemo(() => groupByNature(transactions), [transactions]);
   const accountSpendData = useMemo(
     () => groupByAccount(transactions, { accounts, creditCards, giftCards }),
@@ -79,6 +111,14 @@ const AnalyticsContainer = ({ transactions }) => {
     () => computeNetWorthTrend(netWorthSummary.netWorth, allTransactions, 6),
     [netWorthSummary.netWorth, allTransactions]
   );
+  const balanceChartData = useMemo(() => {
+    const items = accountSummary.accounts.map((a) => ({ name: a.name, Balance: a.currentBalance }));
+    if (accountSummary.unassignedBalance !== 0) {
+      items.push({ name: 'Unassigned', Balance: accountSummary.unassignedBalance });
+    }
+    return items;
+  }, [accountSummary]);
+
   const billHistoryChart = useMemo(() => {
     const byMonth = {};
     bills.forEach((b) => {
@@ -96,14 +136,21 @@ const AnalyticsContainer = ({ transactions }) => {
 
   if (!transactions || transactions.length === 0) {
     return (
-      <Card className="empty-analytics" style={{ textAlign: 'center', padding: '40px 20px', border: '1px dashed var(--border-color)' }}>
-        <div style={{ width: '56px', height: '56px', background: 'var(--bg-glass)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px', color: 'var(--primary)' }}>
+      <Card className="empty-analytics">
+        <div className="empty-analytics-icon">
           <BarChartIcon size={28} />
         </div>
-        <h3 style={{ margin: '0 0 6px 0', fontSize: '1.1rem' }}>No Transactions Matching Filters</h3>
-        <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-          Adjust your timeframe or account filter to generate reports.
+        <h3>{hasActiveFilters ? 'No Transactions Matching Filters' : 'No Analytics Data Yet'}</h3>
+        <p>
+          {hasActiveFilters
+            ? 'Adjust your timeframe or account filter to generate reports.'
+            : 'Add income or expense transactions to unlock charts and insights.'}
         </p>
+        {hasActiveFilters && onResetFilters && (
+          <Button variant="secondary" onClick={onResetFilters} style={{ marginTop: '14px' }}>
+            Reset Filters
+          </Button>
+        )}
       </Card>
     );
   }
@@ -153,8 +200,8 @@ const AnalyticsContainer = ({ transactions }) => {
               <p className="chart-sub">Reconstructed backward from recorded cash flows</p>
             </div>
           </div>
-          <div style={{ padding: '16px', height: '270px' }}>
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="chart-body">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={220}>
               <AreaChart data={netWorthTrend} margin={{ top: 10, right: 12, left: -10, bottom: 0 }}>
                 <defs>
                   <linearGradient id="nwGrad" x1="0" y1="0" x2="0" y2="1">
@@ -164,7 +211,7 @@ const AnalyticsContainer = ({ transactions }) => {
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-subtle)" />
                 <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} tickLine={false} />
-                <YAxis stroke="var(--text-secondary)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => `${curr}${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`} />
+                <YAxis stroke="var(--text-secondary)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => formatAxisTick(v, curr)} />
                 <Tooltip content={<CustomTooltip currency={curr} />} />
                 <Area type="monotone" dataKey="netWorth" name="Net Worth" stroke="#4F46E5" strokeWidth={2.5} fill="url(#nwGrad)" />
               </AreaChart>
@@ -179,18 +226,22 @@ const AnalyticsContainer = ({ transactions }) => {
               <p className="chart-sub">Excludes transfers, card settlements &amp; investments</p>
             </div>
           </div>
-          <div style={{ padding: '16px', height: '270px' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={monthlyData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-subtle)" />
-                <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} tickLine={false} />
-                <YAxis stroke="var(--text-secondary)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => `${curr}${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`} />
-                <Tooltip content={<CustomTooltip currency={curr} />} />
-                <Legend verticalAlign="top" height={30} iconType="circle" wrapperStyle={{ fontSize: '0.75rem' }} />
-                <Bar dataKey="Credit" fill="var(--success)" radius={[5, 5, 0, 0]} name="Income" />
-                <Bar dataKey="Debit" fill="var(--danger)" radius={[5, 5, 0, 0]} name="Expenses" />
-              </BarChart>
-            </ResponsiveContainer>
+          <div className="chart-body">
+            {monthlyData.length === 0 ? (
+              <ChartEmpty message="No income or expense entries found for this filter." />
+            ) : (
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={220}>
+                <BarChart data={monthlyData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-subtle)" />
+                  <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} tickLine={false} />
+                  <YAxis stroke="var(--text-secondary)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => formatAxisTick(v, curr)} />
+                  <Tooltip content={<CustomTooltip currency={curr} />} />
+                  <Legend verticalAlign="top" height={30} iconType="circle" wrapperStyle={{ fontSize: '0.75rem' }} />
+                  <Bar dataKey="Credit" fill="var(--success)" radius={[5, 5, 0, 0]} name="Income" />
+                  <Bar dataKey="Debit" fill="var(--danger)" radius={[5, 5, 0, 0]} name="Expenses" />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </Card>
       </div>
@@ -204,16 +255,20 @@ const AnalyticsContainer = ({ transactions }) => {
               <p className="chart-sub">Where your expenses were paid from</p>
             </div>
           </div>
-          <div style={{ padding: '16px', height: '270px' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={accountSpendData} layout="vertical" margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border-subtle)" />
-                <XAxis type="number" stroke="var(--text-secondary)" fontSize={11} tickFormatter={(v) => `${curr}${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`} />
-                <YAxis type="category" dataKey="name" stroke="var(--text-secondary)" fontSize={11} width={110} />
-                <Tooltip content={<CustomTooltip currency={curr} />} />
-                <Bar dataKey="value" fill="#4F46E5" radius={[0, 5, 5, 0]} name="Spent" />
-              </BarChart>
-            </ResponsiveContainer>
+          <div className="chart-body">
+            {accountSpendData.length === 0 ? (
+              <ChartEmpty message="No expenses recorded for this filter." />
+            ) : (
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={220}>
+                <BarChart data={accountSpendData} layout="vertical" margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border-subtle)" />
+                  <XAxis type="number" stroke="var(--text-secondary)" fontSize={11} tickFormatter={(v) => formatAxisTick(v, curr)} />
+                  <YAxis type="category" dataKey="name" stroke="var(--text-secondary)" fontSize={11} width={110} />
+                  <Tooltip content={<CustomTooltip currency={curr} />} />
+                  <Bar dataKey="value" fill="#4F46E5" radius={[0, 5, 5, 0]} name="Spent" />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </Card>
 
@@ -224,17 +279,15 @@ const AnalyticsContainer = ({ transactions }) => {
               <p className="chart-sub">Current distribution of liquid funds</p>
             </div>
           </div>
-          <div style={{ padding: '16px', height: '270px' }}>
-            {accountSummary.accounts.length === 0 ? (
-              <div style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', fontSize: '0.84rem' }}>
-                Add bank accounts to visualize balance distribution.
-              </div>
+          <div className="chart-body">
+            {balanceChartData.length === 0 ? (
+              <ChartEmpty message="Add bank accounts to visualize balance distribution." />
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={accountSummary.accounts.map((a) => ({ name: a.name, Balance: a.currentBalance }))} margin={{ top: 10, right: 12, left: -10, bottom: 0 }}>
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={220}>
+                <BarChart data={balanceChartData} margin={{ top: 10, right: 12, left: -10, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-subtle)" />
                   <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={10} tickLine={false} />
-                  <YAxis stroke="var(--text-secondary)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => `${curr}${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`} />
+                  <YAxis stroke="var(--text-secondary)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => formatAxisTick(v, curr)} />
                   <Tooltip content={<CustomTooltip currency={curr} />} />
                   <Bar dataKey="Balance" fill="#10B981" radius={[5, 5, 0, 0]} />
                 </BarChart>
@@ -253,18 +306,18 @@ const AnalyticsContainer = ({ transactions }) => {
               <p className="chart-sub">Share of wallet per category</p>
             </div>
           </div>
-          <div style={{ padding: '16px', height: '270px' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={categoryData} cx="50%" cy="50%" innerRadius={62} outerRadius={88} paddingAngle={3} dataKey="value">
-                  {categoryData.map((entry) => (
-                    <Cell key={entry.name} fill={getCategoryConfig(entry.name).color} stroke="var(--bg-card)" strokeWidth={2} />
-                  ))}
-                </Pie>
-                <Tooltip content={<CustomTooltip currency={curr} />} />
-                <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ fontSize: '0.75rem' }} />
-              </PieChart>
-            </ResponsiveContainer>
+          <div className="chart-body">
+            {categoryData.length === 0 ? (
+              <ChartEmpty message="No expense categories to display yet." />
+            ) : (
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={220}>
+                <PieChart>
+                  <Pie data={categoryData} cx="50%" cy="50%" innerRadius={62} outerRadius={88} paddingAngle={3} dataKey="value" nameKey="name" />
+                  <Tooltip content={<CustomTooltip currency={curr} />} />
+                  <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ fontSize: '0.75rem' }} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </Card>
 
@@ -275,18 +328,18 @@ const AnalyticsContainer = ({ transactions }) => {
               <p className="chart-sub">UPI, Credit Card, Cash, Gift Card &amp; BNPL</p>
             </div>
           </div>
-          <div style={{ padding: '16px', height: '270px' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={paymentData} cx="50%" cy="50%" innerRadius={58} outerRadius={84} paddingAngle={4} dataKey="value">
-                  {paymentData.map((entry, index) => (
-                    <Cell key={entry.name} fill={PALETTE[index % PALETTE.length]} stroke="var(--bg-card)" strokeWidth={2} />
-                  ))}
-                </Pie>
-                <Tooltip content={<CustomTooltip currency={curr} />} />
-                <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ fontSize: '0.75rem' }} />
-              </PieChart>
-            </ResponsiveContainer>
+          <div className="chart-body">
+            {paymentData.length === 0 ? (
+              <ChartEmpty message="No payment method breakdown available yet." />
+            ) : (
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={220}>
+                <PieChart>
+                  <Pie data={paymentData} cx="50%" cy="50%" innerRadius={58} outerRadius={84} paddingAngle={4} dataKey="value" nameKey="name" />
+                  <Tooltip content={<CustomTooltip currency={curr} />} />
+                  <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ fontSize: '0.75rem' }} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </Card>
       </div>
@@ -336,7 +389,9 @@ const AnalyticsContainer = ({ transactions }) => {
             </div>
           </div>
           <div style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {natureData.map((item) => {
+            {natureData.length === 0 ? (
+              <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>No online/offline spending tagged for this filter.</p>
+            ) : natureData.map((item) => {
               const totalNature = natureData.reduce((s, n) => s + n.value, 0);
               const pct = totalNature > 0 ? ((item.value / totalNature) * 100).toFixed(1) : 0;
               return (
@@ -363,31 +418,29 @@ const AnalyticsContainer = ({ transactions }) => {
               </p>
             </div>
           </div>
-          <div style={{ padding: '16px', height: '210px' }}>
+          <div className="chart-body chart-body-sm">
             {billHistoryChart.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={180}>
                 <BarChart data={billHistoryChart} margin={{ top: 8, right: 10, left: -10, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-subtle)" />
                   <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} />
-                  <YAxis stroke="var(--text-secondary)" fontSize={11} tickFormatter={(v) => `${curr}${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`} />
+                  <YAxis stroke="var(--text-secondary)" fontSize={11} tickFormatter={(v) => formatAxisTick(v, curr)} />
                   <Tooltip content={<CustomTooltip currency={curr} />} />
                   <Bar dataKey="Bills" fill="#8B5CF6" radius={[5, 5, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             ) : portfolioSummary.allocation.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={180}>
                 <BarChart data={portfolioSummary.allocation.map((a) => ({ name: a.label, Value: a.value }))}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-subtle)" />
                   <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={10} />
-                  <YAxis stroke="var(--text-secondary)" fontSize={11} />
+                  <YAxis stroke="var(--text-secondary)" fontSize={11} tickFormatter={(v) => formatAxisTick(v, curr)} />
                   <Tooltip content={<CustomTooltip currency={curr} />} />
                   <Bar dataKey="Value" fill="#0EA5E9" radius={[5, 5, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <div style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
-                Add bills or investments to populate this chart.
-              </div>
+              <ChartEmpty message="Add bills or investments to populate this chart." />
             )}
           </div>
         </Card>

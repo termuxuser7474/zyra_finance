@@ -719,7 +719,9 @@ export const computeNetWorthTrend = (currentNetWorth, transactions = [], months 
   const bucketMap = Object.fromEntries(buckets.map((b) => [b.key, b]));
 
   transactions.forEach((tx) => {
-    const d = new Date(tx.date);
+    if (!tx.date) return;
+    const d = parseLocalDate(tx.date);
+    if (!d || Number.isNaN(d.getTime())) return;
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     const bucket = bucketMap[key];
     if (!bucket) return;
