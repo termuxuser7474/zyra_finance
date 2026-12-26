@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { 
-  ArrowRight, 
   ShieldCheck, 
   AlertCircle, 
   CheckCircle2, 
   Lock, 
+  Mail,
+  User,
+  Eye,
+  EyeOff,
   Cloud,
   Check,
   ChevronLeft
@@ -14,6 +17,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Button from '../components/ui/Button';
 import { BrandLogoMark } from '../components/ui/BrandLogo';
+import '../components/ui/Input.css';
 import './AuthPage.css';
 
 const formatAuthError = (err) => {
@@ -52,6 +56,8 @@ const AuthPage = () => {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [resetSent, setResetSent] = useState(false);
@@ -67,6 +73,8 @@ const AuthPage = () => {
   useEffect(() => {
     setMode(location.pathname.includes('register') ? 'signup' : 'login');
     setErrorMsg('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
   }, [location.pathname]);
 
   const handleGoogleAuth = async () => {
@@ -291,65 +299,112 @@ const AuthPage = () => {
             <form onSubmit={handleSubmit} className="auth-fields-form">
               {mode === 'signup' && !showForgot && (
                 <div className="portal-field">
-                  <label className="ui-label">Your Name</label>
-                  <input
-                    type="text"
-                    className="ui-input"
-                    placeholder="e.g. Rahul Sharma"
-                    value={displayName}
-                    onChange={e => setDisplayName(e.target.value)}
-                  />
+                  <label htmlFor="auth-page-name" className="auth-field-label">Your Name</label>
+                  <div className="auth-input-shell">
+                    <User size={16} className="auth-input-icon" aria-hidden="true" />
+                    <input
+                      id="auth-page-name"
+                      name="name"
+                      type="text"
+                      autoComplete="name"
+                      className="auth-input-control"
+                      placeholder="e.g. Rahul Sharma"
+                      value={displayName}
+                      onChange={e => setDisplayName(e.target.value)}
+                    />
+                  </div>
                 </div>
               )}
 
               <div className="portal-field">
-                <label className="ui-label">Email Address</label>
-                <input
-                  type="email"
-                  required
-                  className="ui-input"
-                  placeholder="name@example.com"
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                />
+                <label htmlFor="auth-page-email" className="auth-field-label">Email Address</label>
+                <div className="auth-input-shell">
+                  <Mail size={16} className="auth-input-icon" aria-hidden="true" />
+                  <input
+                    id="auth-page-email"
+                    name="email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    className="auth-input-control"
+                    placeholder="name@example.com"
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                  />
+                </div>
               </div>
 
               {!showForgot && (
                 <div className="portal-field">
                   <div className="label-with-link">
-                    <label className="ui-label">Password</label>
+                    <label htmlFor="auth-page-password" className="auth-field-label">Password</label>
                     {mode === 'login' && (
                       <button
                         type="button"
                         className="btn-forgot-password"
-                        onClick={() => { setShowForgot(true); setErrorMsg(''); }}
+                        onClick={() => { setShowForgot(true); setErrorMsg(''); setShowPassword(false); }}
                       >
                         Forgot password?
                       </button>
                     )}
                   </div>
-                  <input
-                    type="password"
-                    required
-                    className="ui-input"
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                  />
+                  <div className="auth-input-shell has-trailing">
+                    <Lock size={16} className="auth-input-icon" aria-hidden="true" />
+                    <input
+                      id="auth-page-password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                      className="auth-input-control"
+                      placeholder={mode === 'signup' ? 'At least 6 characters' : 'Enter your password'}
+                      value={password}
+                      onChange={e => setPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="auth-password-toggle"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                      onClick={() => setShowPassword(prev => !prev)}
+                    >
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                 </div>
               )}
 
               {mode === 'signup' && !showForgot && (
                 <div className="portal-field">
-                  <label className="ui-label">Confirm Password</label>
-                  <input
-                    type="password"
-                    required
-                    className="ui-input"
-                    placeholder="Repeat password"
-                    value={confirmPassword}
-                    onChange={e => setConfirmPassword(e.target.value)}
-                  />
+                  <label htmlFor="auth-page-confirm-password" className="auth-field-label">Confirm Password</label>
+                  <div className="auth-input-shell has-trailing">
+                    <Lock size={16} className="auth-input-icon" aria-hidden="true" />
+                    <input
+                      id="auth-page-confirm-password"
+                      name="confirmPassword"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      className="auth-input-control"
+                      placeholder="Repeat password"
+                      value={confirmPassword}
+                      onChange={e => setConfirmPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="auth-password-toggle"
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      aria-pressed={showConfirmPassword}
+                      onClick={() => setShowConfirmPassword(prev => !prev)}
+                    >
+                      {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -368,7 +423,7 @@ const AuthPage = () => {
                     </Button>
                   </div>
                 ) : (
-                  <Button type="submit" variant="primary" disabled={loading} style={{ width: '100%' }}>
+                  <Button type="submit" variant="primary" className="auth-submit-btn" disabled={loading}>
                     {loading 
                       ? 'Authenticating...' 
                       : mode === 'signup' 

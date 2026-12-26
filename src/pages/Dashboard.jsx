@@ -5,8 +5,8 @@ import Modal from '../components/ui/Modal';
 import Button from '../components/ui/Button';
 import TransactionForm from '../components/Transactions/TransactionForm';
 import { useFinance } from '../context/FinanceContext';
-import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { useOnboarding } from '../context/OnboardingContext';
 import { formatCurrency, formatDate } from '../utils/helpers';
 import { classifyTransaction, getTransactionSourceLabel } from '../utils/financeEngine';
 import { CategoryIcon } from '../utils/categoryIcons';
@@ -28,7 +28,10 @@ import {
   AlertTriangle,
   Clock,
   Scale,
-  Target
+  Target,
+  Compass,
+  Trash2,
+  X
 } from 'lucide-react';
 import './Dashboard.css';
 
@@ -53,10 +56,12 @@ const Dashboard = () => {
     settings,
     addTransaction,
     settleDebtTransaction,
-    loadDemoData
+    loadDemoData,
+    clearAllData,
+    dismissStarterBanner
   } = useFinance();
-  const { user } = useAuth();
   const { addToast } = useToast();
+  const { restartTour } = useOnboarding();
 
   const [settleModalOpen, setSettleModalOpen] = useState(false);
   const [selectedDebt, setSelectedDebt] = useState(null);
@@ -69,6 +74,8 @@ const Dashboard = () => {
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [addModalType, setAddModalType] = useState('Debit');
+  const [confirmEraseStarterOpen, setConfirmEraseStarterOpen] = useState(false);
+  const [erasingStarter, setErasingStarter] = useState(false);
 
   const currSymbol = settings?.currency || '₹';
   const monthlyDebits = getMonthlyDebits();
@@ -95,7 +102,7 @@ const Dashboard = () => {
       addToast('Starter portfolio initialized across accounts, cards, reminders & investments!', 'success');
     } catch (err) {
       console.error(err);
-      addToast('Failed to initialize starter portfolio.', 'error');
+      addToast(err?.message || 'Failed to initialize starter portfolio.', 'error');
     }
   };
 
@@ -135,6 +142,20 @@ const Dashboard = () => {
     }
   };
 
+  const handleEraseStarterData = async () => {
+    if (erasingStarter) return;
+    setErasingStarter(true);
+    try {
+      await clearAllData();
+      setConfirmEraseStarterOpen(false);
+      addToast('Starter portfolio erased. You are starting with a clean slate!', 'info');
+    } catch (err) {
+      addToast(err?.message || 'Failed to erase starter portfolio.', 'error');
+    } finally {
+      setErasingStarter(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="dashboard-container animation-fade-in">
@@ -149,22 +170,65 @@ const Dashboard = () => {
   }
 
   const isEmptyAccount = transactions.length === 0 && accounts.length === 0 && creditCards.length === 0;
+  const showStarterCleanupBanner = Boolean(settings?.starterPortfolioActive) && !isEmptyAccount;
 
   return (
     <div className="module-page animation-fade-in">
+      {/* Temporary Easy-Access Cleanup Banner (ONLY shown while Starter Portfolio is active) */}
+      {showStarterCleanupBanner && (
+        <div
+          className="module-notice warning"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.75rem'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: '1 1 260px' }}>
+            <AlertTriangle size={17} color="var(--warning)" />
+            <span>
+              <strong>Starter Portfolio Loaded:</strong> Done exploring? Erase all sample records now to start fresh. Once removed or dismissed, this button disappears for safety.
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                dismissStarterBanner();
+                addToast('Banner dismissed. You can still reset data anytime from Settings.', 'info');
+              }}
+            >
+              <X size={14} /> Keep &amp; Hide
+            </Button>
+            <Button variant="danger" onClick={() => setConfirmEraseStarterOpen(true)}>
+              <Trash2 size={14} /> Erase Starter Data
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* First-Time Onboarding Card */}
       {isEmptyAccount && (
         <div className="onboarding-hero-card">
           <div className="onboarding-badge">
             <Sparkles size={14} />
-            <span>Executive Workspace Initialized</span>
+            <span>Workspace Ready</span>
           </div>
-          <h2 className="onboarding-title">
-            Welcome to Zyra{user?.displayName ? `, ${user.displayName}` : ''}!
-          </h2>
-          <p className="onboarding-subtitle">
-            Your private financial ecosystem is ready. Start from scratch or load a starter portfolio:
-          </p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+            <div>
+              <h2 className="onboarding-title">
+                Welcome to Zyra Finance
+              </h2>
+              <p className="onboarding-subtitle">
+                Set up your accounts and start tracking your finances in a few steps.
+              </p>
+            </div>
+            <Button variant="secondary" onClick={restartTour}>
+              <Compass size={15} /> Start Guided Tour
+            </Button>
+          </div>
 
           <div className="onboarding-steps-grid">
             <div className="onboarding-step-card primary-highlight" onClick={handleLoadStarterPortfolio}>
@@ -209,12 +273,16 @@ const Dashboard = () => {
       {/* Quick Action Toolbar */}
       <div className="module-toolbar">
         <div className="module-toolbar-actions">
-          <Button onClick={() => handleOpenAddModal('Debit')}>
-            <Plus size={15} /> Add Expense
-          </Button>
-          <Button variant="secondary" onClick={() => handleOpenAddModal('Credit')}>
-            <Plus size={15} /> Add Income
-          </Button>
+          <span data-tour="add-expense-btn" style={{ display: 'inline-flex' }}>
+            <Button onClick={() => handleOpenAddModal('Debit')}>
+              <Plus size={15} /> Add Expense
+            </Button>
+          </span>
+          <span data-tour="add-income-btn" style={{ display: 'inline-flex' }}>
+            <Button variant="secondary" onClick={() => handleOpenAddModal('Credit')}>
+              <Plus size={15} /> Add Income
+            </Button>
+          </span>
           <Button variant="secondary" onClick={() => navigate('/accounts')}>
             <Landmark size={15} /> Accounts
           </Button>
@@ -233,7 +301,7 @@ const Dashboard = () => {
       </div>
 
       {/* Primary Net Worth & Balance KPIs */}
-      <div className="module-kpi-grid">
+      <div className="module-kpi-grid" data-tour="dashboard-kpis">
         <div className="module-kpi-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/analytics')}>
           <div className="kpi-icon-box primary"><Scale size={22} /></div>
           <div className="kpi-meta">
@@ -457,6 +525,7 @@ const Dashboard = () => {
           )}
         </Card>
 
+        <div data-tour="split-bills" style={{ minWidth: 0 }}>
         <Card className="dashboard-card">
           <div className="entity-card-top" style={{ marginBottom: '0.75rem' }}>
             <div>
@@ -500,6 +569,7 @@ const Dashboard = () => {
             </div>
           )}
         </Card>
+        </div>
       </div>
 
       {/* Add Transaction Modal */}
@@ -552,6 +622,29 @@ const Dashboard = () => {
           <div className="module-form-actions">
             <Button variant="secondary" onClick={() => setSettleModalOpen(false)} disabled={settlingDebt}>Cancel</Button>
             <Button onClick={confirmSettleDebt} disabled={settlingDebt}>{settlingDebt ? 'Settling...' : 'Confirm Settlement'}</Button>
+          </div>
+        </div>
+      </Modal>
+      {/* Confirm Erase Starter Portfolio Modal */}
+      <Modal
+        isOpen={confirmEraseStarterOpen}
+        onClose={() => !erasingStarter && setConfirmEraseStarterOpen(false)}
+        title="Erase Starter Portfolio?"
+      >
+        <div className="module-form">
+          <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            This will permanently remove all currently loaded records (accounts, transactions, cards, bills, reminders, gift cards, and investments) so you can start with a clean balance.
+            <br />
+            <br />
+            <strong>Safety note:</strong> After erasing, this quick-erase banner will disappear automatically.
+          </p>
+          <div className="module-form-actions">
+            <Button variant="secondary" onClick={() => setConfirmEraseStarterOpen(false)} disabled={erasingStarter}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={handleEraseStarterData} disabled={erasingStarter}>
+              <Trash2 size={14} /> {erasingStarter ? 'Erasing...' : 'Yes, Erase All Data'}
+            </Button>
           </div>
         </div>
       </Modal>

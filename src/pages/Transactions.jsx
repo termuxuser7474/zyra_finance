@@ -104,11 +104,13 @@ const Transactions = () => {
           ))}
         </div>
       ) : (
-        <TransactionList
-          transactions={transactions}
-          onEdit={handleEdit}
-          onDelete={handleDeleteRequest}
-        />
+        <div data-tour="transactions-ledger">
+          <TransactionList
+            transactions={transactions}
+            onEdit={handleEdit}
+            onDelete={handleDeleteRequest}
+          />
+        </div>
       )}
 
       {/* Add / Edit Transaction Modal */}

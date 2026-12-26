@@ -5,6 +5,7 @@ import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
 import { useFinance } from '../context/FinanceContext';
 import { useToast } from '../context/ToastContext';
+import { useOnboarding } from '../context/OnboardingContext';
 import {
   Sliders,
   Sparkles,
@@ -13,7 +14,8 @@ import {
   Trash2,
   RefreshCw,
   ShieldCheck,
-  CheckCircle2
+  CheckCircle2,
+  Compass
 } from 'lucide-react';
 import './Settings.css';
 
@@ -35,6 +37,7 @@ const Settings = () => {
     importData
   } = useFinance();
   const { addToast } = useToast();
+  const { restartTour } = useOnboarding();
 
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -125,8 +128,9 @@ const Settings = () => {
     <div className="settings-page animation-fade-in">
       <div className="settings-grid">
         {/* Financial Preferences Card */}
+        <div data-tour="settings-budgets">
         <Card className="settings-card" noPadding>
-          <div className="card-header-padded">
+          <div className="settings-card-header">
             <div className="header-icon-box primary">
               <Sliders size={20} />
             </div>
@@ -142,10 +146,12 @@ const Settings = () => {
             onSave={handleSavePrefs}
           />
         </Card>
+        </div>
 
         {/* Data Management Card */}
+        <div data-tour="settings-data">
         <Card className="settings-card" noPadding>
-          <div className="card-header-padded">
+          <div className="settings-card-header">
             <div className="header-icon-box success">
               <Sparkles size={20} />
             </div>
@@ -158,12 +164,23 @@ const Settings = () => {
           <div className="settings-form-body">
             <div className="data-action-row">
               <div className="action-meta">
+                <span className="action-title">Guided Tour</span>
+                <span className="action-desc">Replay the interactive walkthrough of Zyra Finance anytime</span>
+              </div>
+              <Button variant="secondary" onClick={restartTour}>
+                <Compass size={15} />
+                <span>Start Guided Tour</span>
+              </Button>
+            </div>
+
+            <div className="data-action-row">
+              <div className="action-meta">
                 <span className="action-title">Starter Portfolio</span>
                 <span className="action-desc">Populate bank accounts, UPI links, cards, gift cards, reminders &amp; ledger</span>
               </div>
               <Button variant="secondary" onClick={handleLoadDemo}>
                 <RefreshCw size={15} />
-                <span>Load Starter Portfolio</span>
+                <span>Load Portfolio</span>
               </Button>
             </div>
 
@@ -212,6 +229,7 @@ const Settings = () => {
             </div>
           </div>
         </Card>
+        </div>
       </div>
 
       {/* Confirm Clear Modal */}
@@ -333,7 +351,7 @@ const PreferencesForm = ({ settings, onSave }) => {
         />
       </div>
 
-      <div style={{ marginTop: '1.5rem', display: 'flex', justifyContent: 'flex-end' }}>
+      <div className="settings-form-actions">
         <Button type="submit">
           <CheckCircle2 size={16} />
           <span>Save Preferences</span>

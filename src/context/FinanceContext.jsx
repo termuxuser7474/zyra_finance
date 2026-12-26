@@ -671,8 +671,9 @@ export const FinanceProvider = ({ children }) => {
     setBills(portfolio.bills);
     setReminders(portfolio.reminders);
     setStatements(portfolio.statements || []);
+    updateSettings({ starterPortfolioActive: true });
     return sortedTx;
-  }, [user]);
+  }, [user, updateSettings]);
 
   const clearAllData = useCallback(async () => {
     if (user) {
@@ -716,7 +717,12 @@ export const FinanceProvider = ({ children }) => {
     setGiftCards([]);
     setInvestments([]);
     setStatements([]);
-  }, [user, transactions, accounts, paymentApps, creditCards, bills, reminders, giftCards, investments, statements]);
+    updateSettings({ starterPortfolioActive: false });
+  }, [user, transactions, accounts, paymentApps, creditCards, bills, reminders, giftCards, investments, statements, updateSettings]);
+
+  const dismissStarterBanner = useCallback(() => {
+    updateSettings({ starterPortfolioActive: false });
+  }, [updateSettings]);
 
   const importData = useCallback(async (backup) => {
     const importedTx = Array.isArray(backup) ? backup : backup?.transactions;
@@ -870,6 +876,7 @@ export const FinanceProvider = ({ children }) => {
     updateSettings,
     loadDemoData,
     clearAllData,
+    dismissStarterBanner,
     importData,
 
     // Legacy helpers
@@ -882,7 +889,7 @@ export const FinanceProvider = ({ children }) => {
     cashFlowSummary, accountSummary, creditCardSummary, bnplSummary, giftCardSummary, portfolioSummary, receivablesSummary, netWorthSummary, reminderStats,
     addTransaction, updateTransaction, deleteTransaction, settleDebtTransaction, recordTransfer, recordCreditCardPayment,
     saveItem, deleteItem, markReminderPaid, recordInvestmentTrade,
-    updateSettings, loadDemoData, clearAllData, importData,
+    updateSettings, loadDemoData, clearAllData, dismissStarterBanner, importData,
     getIncomeExpense, getBalance, getMonthlyDebits
   ]);
 

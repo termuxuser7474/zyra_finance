@@ -6,13 +6,17 @@ import { useToast } from '../../context/ToastContext';
 import { 
   LogIn, 
   UserPlus, 
-  KeyRound, 
   AlertCircle, 
   CheckCircle2, 
   ShieldCheck, 
   Info,
-  Sparkles
+  Mail,
+  Lock,
+  User,
+  Eye,
+  EyeOff
 } from 'lucide-react';
+import '../ui/Input.css';
 import './AuthModal.css';
 
 const formatAuthError = (err) => {
@@ -53,6 +57,8 @@ const AuthModal = ({ isOpen, onClose }) => {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [resetSent, setResetSent] = useState(false);
@@ -62,6 +68,8 @@ const AuthModal = ({ isOpen, onClose }) => {
     setPassword('');
     setConfirmPassword('');
     setDisplayName('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
     setErrorMsg('');
     setResetSent(false);
   };
@@ -236,65 +244,112 @@ const AuthModal = ({ isOpen, onClose }) => {
         <form onSubmit={handleEmailSubmit} className="auth-form-fields">
           {mode === 'signup' && (
             <div className="auth-field-group">
-              <label className="ui-label">Your Name</label>
-              <input
-                type="text"
-                className="ui-input"
-                placeholder="e.g. Alex Morgan"
-                value={displayName}
-                onChange={e => setDisplayName(e.target.value)}
-              />
+              <label htmlFor="auth-modal-name" className="auth-field-label">Your Name</label>
+              <div className="auth-input-shell">
+                <User size={16} className="auth-input-icon" aria-hidden="true" />
+                <input
+                  id="auth-modal-name"
+                  name="name"
+                  type="text"
+                  autoComplete="name"
+                  className="auth-input-control"
+                  placeholder="e.g. Alex Morgan"
+                  value={displayName}
+                  onChange={e => setDisplayName(e.target.value)}
+                />
+              </div>
             </div>
           )}
 
           <div className="auth-field-group">
-            <label className="ui-label">Email Address</label>
-            <input
-              type="email"
-              required
-              className="ui-input"
-              placeholder="alex@example.com"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-            />
+            <label htmlFor="auth-modal-email" className="auth-field-label">Email Address</label>
+            <div className="auth-input-shell">
+              <Mail size={16} className="auth-input-icon" aria-hidden="true" />
+              <input
+                id="auth-modal-email"
+                name="email"
+                type="email"
+                required
+                autoComplete="email"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                className="auth-input-control"
+                placeholder="alex@example.com"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+              />
+            </div>
           </div>
 
           {mode !== 'forgot' && (
             <div className="auth-field-group">
               <div className="auth-label-row">
-                <label className="ui-label">Password</label>
+                <label htmlFor="auth-modal-password" className="auth-field-label">Password</label>
                 {mode === 'login' && (
                   <button
                     type="button"
                     className="auth-link-btn"
-                    onClick={() => { setMode('forgot'); setErrorMsg(''); }}
+                    onClick={() => { setMode('forgot'); setErrorMsg(''); setShowPassword(false); }}
                   >
                     Forgot password?
                   </button>
                 )}
               </div>
-              <input
-                type="password"
-                required
-                className="ui-input"
-                placeholder="At least 6 characters"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-              />
+              <div className="auth-input-shell has-trailing">
+                <Lock size={16} className="auth-input-icon" aria-hidden="true" />
+                <input
+                  id="auth-modal-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  className="auth-input-control"
+                  placeholder="At least 6 characters"
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="auth-password-toggle"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword(prev => !prev)}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
             </div>
           )}
 
           {mode === 'signup' && (
             <div className="auth-field-group">
-              <label className="ui-label">Confirm Password</label>
-              <input
-                type="password"
-                required
-                className="ui-input"
-                placeholder="Repeat your password"
-                value={confirmPassword}
-                onChange={e => setConfirmPassword(e.target.value)}
-              />
+              <label htmlFor="auth-modal-confirm-password" className="auth-field-label">Confirm Password</label>
+              <div className="auth-input-shell has-trailing">
+                <Lock size={16} className="auth-input-icon" aria-hidden="true" />
+                <input
+                  id="auth-modal-confirm-password"
+                  name="confirmPassword"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  className="auth-input-control"
+                  placeholder="Repeat your password"
+                  value={confirmPassword}
+                  onChange={e => setConfirmPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="auth-password-toggle"
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  aria-pressed={showConfirmPassword}
+                  onClick={() => setShowConfirmPassword(prev => !prev)}
+                >
+                  {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
             </div>
           )}
 
@@ -313,7 +368,7 @@ const AuthModal = ({ isOpen, onClose }) => {
                 </Button>
               </div>
             ) : (
-              <Button type="submit" variant="primary" disabled={loading} style={{ width: '100%' }}>
+              <Button type="submit" variant="primary" className="auth-submit-btn" disabled={loading}>
                 {loading 
                   ? 'Processing...' 
                   : mode === 'signup' 

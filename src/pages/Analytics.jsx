@@ -44,7 +44,7 @@ const Analytics = () => {
 
   return (
     <div className="module-page animation-fade-in">
-      <div className="module-toolbar">
+      <div className="module-toolbar" data-tour="analytics-overview">
         <div className="module-toolbar-left">
           <h2>Financial Intelligence</h2>
           <p>Double-count-safe analytics across accounts, cash, cards, UPI apps &amp; investments</p>

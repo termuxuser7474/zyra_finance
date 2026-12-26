@@ -46,7 +46,7 @@ const Sidebar = () => {
 
   return (
     <>
-      <aside className="sidebar">
+      <aside className="sidebar" data-tour="sidebar">
         <div className="sidebar-logo">
           <BrandLogoMark size={36} />
           <div className="logo-text-group">
@@ -75,7 +75,7 @@ const Sidebar = () => {
         </nav>
 
         {/* Mobile Bottom Bar */}
-        <nav className="mobile-bottom-nav">
+        <nav className="mobile-bottom-nav" data-tour="mobile-nav">
           {mobilePrimary.map((item) => {
             const Icon = item.icon;
             return (

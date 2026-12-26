@@ -3,6 +3,8 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import AppLayout from './components/layout/AppLayout';
 import { FinanceProvider } from './context/FinanceContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { OnboardingProvider } from './context/OnboardingContext';
+import GuidedTour from './components/Onboarding/GuidedTour';
 import { useToast } from './context/ToastContext';
 import ErrorBoundary from './components/ui/ErrorBoundary';
 import './components/ui/Skeleton.css';
@@ -107,7 +109,10 @@ function App() {
     <ErrorBoundary>
       <AuthProvider>
         <FinanceProvider>
-          <MainRoutes />
+          <OnboardingProvider>
+            <MainRoutes />
+            <GuidedTour />
+          </OnboardingProvider>
         </FinanceProvider>
       </AuthProvider>
     </ErrorBoundary>

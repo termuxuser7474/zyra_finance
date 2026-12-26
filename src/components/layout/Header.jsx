@@ -15,10 +15,12 @@ import {
   LogIn,
   ShieldCheck,
   Clock,
-  Gift
+  Gift,
+  HelpCircle
 } from 'lucide-react';
 import { useFinance } from '../../context/FinanceContext';
 import { useAuth } from '../../context/AuthContext';
+import { useOnboarding } from '../../context/OnboardingContext';
 import { formatCurrency } from '../../utils/helpers';
 import AuthModal from '../Auth/AuthModal';
 import './Header.css';
@@ -71,6 +73,7 @@ const Header = () => {
   const navigate = useNavigate();
   const { settings, updateSettings, getMonthlyDebits, receivablesSummary, reminderStats, giftCardSummary } = useFinance();
   const { user, logout } = useAuth();
+  const { restartTour } = useOnboarding();
 
   const isDark = settings?.theme === 'dark' || document.body.getAttribute('data-theme') === 'dark';
 
@@ -208,6 +211,17 @@ const Header = () => {
       </div>
 
       <div className="header-actions">
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={restartTour}
+          title="Help & Guided Tour"
+          aria-label="Restart guided tour"
+          data-tour="help-btn"
+        >
+          <HelpCircle size={18} />
+        </button>
+
         <button
           className="icon-btn"
           onClick={toggleTheme}
