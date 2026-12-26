@@ -1,5 +1,5 @@
 import { formatMoney, toMinor, fromMinor } from './money.js';
-import { classifyTransaction, parseLocalDate } from './financeEngine.js';
+import { classifyTransaction, getTransactionDate } from './financeEngine.js';
 
 export const formatCurrency = (amount, currencySymbol = '₹', opts = {}) => {
   return formatMoney(amount, currencySymbol, { mode: 'auto', ...opts });
@@ -49,9 +49,8 @@ export const groupByMonth = (transactions) => {
     const info = classifyTransaction(tx);
     if (!info.isIncome && !info.isExpense) return;
 
-    if (!tx.date) return;
-    const date = parseLocalDate(tx.date);
-    if (!date || Number.isNaN(date.getTime())) return;
+    const date = getTransactionDate(tx);
+    if (!date) return;
     const sortKey = date.getFullYear() * 100 + date.getMonth();
     const monthYear = date.toLocaleString('en-IN', { month: 'short', year: 'numeric' });
 
@@ -101,24 +100,36 @@ export const groupByPaymentMode = (transactions) => {
 export const groupByNature = (transactions) => {
   let onlineMinor = 0;
   let offlineMinor = 0;
+  let otherMinor = 0;
 
   transactions.forEach((tx) => {
     const info = classifyTransaction(tx);
     if (!info.isExpense) return;
+    const minor = toMinor(tx.amount);
 
     if (tx.transactionNature === 'Online') {
-      onlineMinor += toMinor(tx.amount);
+      onlineMinor += minor;
     } else if (tx.transactionNature === 'Offline') {
-      offlineMinor += toMinor(tx.amount);
+      offlineMinor += minor;
     } else if (tx.transactionNature === 'Mixed' && tx.mixedSplit) {
       onlineMinor += toMinor(tx.mixedSplit.online);
       offlineMinor += toMinor(tx.mixedSplit.offline);
+    } else if (info.paymentInstrument === 'cash' || tx.paymentMode === 'Cash') {
+      offlineMinor += minor;
+    } else if (
+      ['UPI', 'Credit Card', 'Debit Card', 'Net Banking', 'Direct Transfer', 'Gift Card', 'BNPL'].includes(tx.paymentMode) ||
+      ['credit_card', 'gift_card', 'bnpl'].includes(info.paymentInstrument)
+    ) {
+      onlineMinor += minor;
+    } else {
+      otherMinor += minor;
     }
   });
 
   return [
     { name: 'Online', value: fromMinor(onlineMinor) },
-    { name: 'Offline', value: fromMinor(offlineMinor) }
+    { name: 'Offline', value: fromMinor(offlineMinor) },
+    { name: 'Other / Unspecified', value: fromMinor(otherMinor) }
   ].filter((item) => item.value > 0);
 };
 

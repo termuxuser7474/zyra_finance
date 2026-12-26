@@ -225,6 +225,23 @@ describe('financeEngine.js — accounting integrity & double-count prevention', 
     assert.equal(groupByPaymentApp(ledger, apps)[0].name, 'Google Pay');
     assert.equal(sortByRecent(ledger)[0].id, 't10');
   });
+
+  test('includes legacy transactions missing date, nature, or using Firestore Timestamps / lowercase type', () => {
+    const legacy = [
+      { id: 'lg1', type: 'credit', amount: 1500, createdAt: new Date(2026, 11, 5).getTime() },
+      { id: 'lg2', type: 'Debit', amount: 400, date: { seconds: Math.floor(new Date(2026, 11, 10).getTime() / 1000) }, paymentMode: 'UPI' },
+      { id: 'lg3', type: 'Debit', amount: 250, date: '12/12/2026', paymentMode: 'Cash' },
+      { id: 'lg4', type: 'Debit', amount: 100, date: '' }
+    ];
+    assert.equal(classifyTransaction(legacy[0]).isIncome, true);
+    assert.equal(groupByMonth(legacy).length, 1);
+    assert.equal(groupByMonth(legacy)[0].Credit, 1500);
+    assert.equal(groupByMonth(legacy)[0].Debit, 650);
+    const nature = groupByNature(legacy);
+    assert.equal(nature.find((x) => x.name === 'Online').value, 400);
+    assert.equal(nature.find((x) => x.name === 'Offline').value, 250);
+    assert.equal(nature.find((x) => x.name === 'Other / Unspecified').value, 100);
+  });
 });
 
 describe('exportUtils.js — XSS & CSV formula injection protection', () => {

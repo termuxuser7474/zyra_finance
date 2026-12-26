@@ -2,12 +2,12 @@ import React, { useState, useMemo } from 'react';
 import { useFinance } from '../context/FinanceContext';
 import AnalyticsContainer from '../components/Analytics/AnalyticsContainer';
 import ErrorBoundary from '../components/ui/ErrorBoundary';
-import { classifyTransaction, parseLocalDate } from '../utils/financeEngine';
+import { classifyTransaction, getTransactionDate, DEFAULT_CASH_ACCOUNT_ID } from '../utils/financeEngine';
 
 const CATEGORIES = ['All', 'Food', 'Travel', 'Shopping', 'Bills', 'Health', 'Entertainment', 'Salary', 'Freelance', 'Business', 'Investment', 'Gift', 'Other'];
 
 const Analytics = () => {
-  const { transactions, accounts, creditCards, giftCards, loading } = useFinance();
+  const { transactions, accounts, accountSummary, creditCards, giftCards, loading } = useFinance();
   const [timeframe, setTimeframe] = useState('all'); // 'month' | 'quarter' | 'all'
   const [accountFilter, setAccountFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -32,9 +32,8 @@ const Analytics = () => {
 
     return transactions.filter((t) => {
       if (timeframe === 'month' || timeframe === 'quarter') {
-        if (!t.date) return false;
-        const d = parseLocalDate(t.date);
-        if (!d || Number.isNaN(d.getTime())) return false;
+        const d = getTransactionDate(t);
+        if (!d) return false;
         if (timeframe === 'month') {
           if (d.getMonth() !== now.getMonth() || d.getFullYear() !== now.getFullYear()) return false;
         } else if (d < ninetyDaysAgo) {
@@ -52,15 +51,22 @@ const Analytics = () => {
       }
 
       if (accountFilter !== 'All') {
-        const [kind, id] = accountFilter.split(':');
-        if (kind === 'acc' && t.accountId !== id && t.fromAccountId !== id && t.toAccountId !== id) return false;
-        if (kind === 'card' && t.creditCardId !== id) return false;
-        if (kind === 'gc' && t.giftCardId !== id) return false;
+        if (accountFilter === 'unassigned') {
+          const accountIds = new Set(accounts.map((a) => a.id));
+          const isLinkedAccount = t.accountId && accountIds.has(t.accountId);
+          const isCashFallback = !t.accountId && t.paymentMode === 'Cash' && accountIds.has(DEFAULT_CASH_ACCOUNT_ID);
+          if (isLinkedAccount || isCashFallback || t.creditCardId || t.giftCardId) return false;
+        } else {
+          const [kind, id] = accountFilter.split(':');
+          if (kind === 'acc' && t.accountId !== id && t.fromAccountId !== id && t.toAccountId !== id) return false;
+          if (kind === 'card' && t.creditCardId !== id) return false;
+          if (kind === 'gc' && t.giftCardId !== id) return false;
+        }
       }
 
       return true;
     });
-  }, [transactions, timeframe, accountFilter, categoryFilter, paymentModeFilter]);
+  }, [transactions, accounts, timeframe, accountFilter, categoryFilter, paymentModeFilter]);
 
   return (
     <div className="module-page animation-fade-in">
@@ -84,6 +90,9 @@ const Analytics = () => {
           {accounts.map((a) => <option key={a.id} value={`acc:${a.id}`}>{a.name}</option>)}
           {creditCards.map((c) => <option key={c.id} value={`card:${c.id}`}>{c.cardName} (Card)</option>)}
           {giftCards.map((g) => <option key={g.id} value={`gc:${g.id}`}>{g.name} (Gift Card)</option>)}
+          {accountSummary.unassignedCount > 0 && (
+            <option value="unassigned">Unassigned / Legacy Ledger</option>
+          )}
         </select>
 
         <select className="module-select" aria-label="Filter by category" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>

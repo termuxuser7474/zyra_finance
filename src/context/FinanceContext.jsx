@@ -14,7 +14,8 @@ import {
   computePendingReceivables,
   computeNetWorth,
   getReminderUrgency,
-  getNextDueDate
+  getNextDueDate,
+  getTransactionDate
 } from '../utils/financeEngine';
 import { fromMinor, toMinor, safeAdd } from '../utils/money';
 
@@ -812,7 +813,8 @@ export const FinanceProvider = ({ children }) => {
     const curMonth = now.getMonth();
     const curYear = now.getFullYear();
     const thisMonthTx = transactions.filter((tx) => {
-      const d = new Date(tx.date);
+      const d = getTransactionDate(tx);
+      if (!d) return false;
       return d.getMonth() === curMonth && d.getFullYear() === curYear;
     });
     return computeCashFlowSummary(thisMonthTx).expense;

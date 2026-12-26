@@ -61,7 +61,8 @@ export const classifyTransaction = (tx) => {
   let txKind = rawKind;
 
   if (!txKind) {
-    txKind = tx.type === 'Credit' ? 'income' : 'expense';
+    const typeNorm = String(tx.type || '').trim().toLowerCase();
+    txKind = (typeNorm === 'credit' || typeNorm === 'income') ? 'income' : 'expense';
   }
 
   let paymentInstrument = tx.paymentInstrument;
@@ -338,17 +339,55 @@ export const computeCreditCardBalances = (creditCards = [], transactions = []) =
 };
 
 /**
- * Parses 'YYYY-MM-DD' as local midnight to prevent UTC timezone off-by-one bugs.
+ * Parses Date, Firestore Timestamp, epoch ms, 'YYYY-MM-DD', 'DD/MM/YYYY', or ISO strings as local dates.
+ * Prevents UTC timezone off-by-one bugs and supports legacy/Firestore date formats.
  */
-export const parseLocalDate = (dateStr) => {
-  if (!dateStr) return null;
-  if (typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-    const [y, m, d] = dateStr.split('-').map(Number);
-    return new Date(y, m - 1, d, 0, 0, 0, 0);
+export const parseLocalDate = (dateValue) => {
+  if (dateValue === null || dateValue === undefined || dateValue === '') return null;
+  if (dateValue instanceof Date) {
+    return Number.isNaN(dateValue.getTime()) ? null : dateValue;
   }
-  const parsed = new Date(dateStr);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return parsed;
+  if (typeof dateValue === 'object') {
+    if (typeof dateValue.toDate === 'function') {
+      const converted = dateValue.toDate();
+      return converted instanceof Date && !Number.isNaN(converted.getTime()) ? converted : null;
+    }
+    const secs = dateValue.seconds ?? dateValue._seconds;
+    if (typeof secs === 'number' && Number.isFinite(secs)) {
+      return new Date(secs * 1000);
+    }
+    return null;
+  }
+  if (typeof dateValue === 'number') {
+    const parsed = new Date(dateValue);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  if (typeof dateValue === 'string') {
+    const trimmed = dateValue.trim();
+    if (!trimmed) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      const [y, m, d] = trimmed.split('-').map(Number);
+      return new Date(y, m - 1, d, 0, 0, 0, 0);
+    }
+    const dmyMatch = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+    if (dmyMatch) {
+      const [, dd, mm, yyyy] = dmyMatch;
+      const d = new Date(Number(yyyy), Number(mm) - 1, Number(dd), 0, 0, 0, 0);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+    const parsed = new Date(trimmed);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  return null;
+};
+
+/**
+ * Resolves the best available date for a transaction (checks `date`, falls back to `createdAt`).
+ * Ensures legacy records missing `date` are never silently dropped from Analytics.
+ */
+export const getTransactionDate = (tx) => {
+  if (!tx) return null;
+  return parseLocalDate(tx.date) || parseLocalDate(tx.createdAt);
 };
 
 /**
@@ -719,9 +758,8 @@ export const computeNetWorthTrend = (currentNetWorth, transactions = [], months 
   const bucketMap = Object.fromEntries(buckets.map((b) => [b.key, b]));
 
   transactions.forEach((tx) => {
-    if (!tx.date) return;
-    const d = parseLocalDate(tx.date);
-    if (!d || Number.isNaN(d.getTime())) return;
+    const d = getTransactionDate(tx);
+    if (!d) return;
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     const bucket = bucketMap[key];
     if (!bucket) return;

@@ -401,7 +401,7 @@ const AnalyticsContainer = ({ transactions, hasActiveFilters = false, onResetFil
                     <span>{formatCurrency(item.value, curr)} ({pct}%)</span>
                   </div>
                   <div className="util-bar-track">
-                    <div className="util-bar-fill" style={{ width: `${pct}%`, background: item.name === 'Online' ? '#3b82f6' : '#f59e0b' }} />
+                    <div className="util-bar-fill" style={{ width: `${pct}%`, background: item.name === 'Online' ? '#3b82f6' : item.name === 'Offline' ? '#f59e0b' : '#64748b' }} />
                   </div>
                 </div>
               );
