@@ -422,7 +422,7 @@ const Dashboard = () => {
       </div>
 
       {/* Main 2-Column Workspace */}
-      <div className="dashboard-content-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
+      <div className="dashboard-content-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(290px, 100%), 1fr))', gap: '1rem' }}>
         {/* Account-Wise Balances */}
         <Card className="dashboard-card">
           <div className="entity-card-top" style={{ marginBottom: '0.75rem' }}>
@@ -509,7 +509,7 @@ const Dashboard = () => {
       </div>
 
       {/* Bottom 2-Column: Recent Activity + Receivables */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(290px, 100%), 1fr))', gap: '1rem' }}>
         <Card className="dashboard-card">
           <div className="entity-card-top" style={{ marginBottom: '0.75rem' }}>
             <h3 style={{ margin: 0, fontSize: '0.98rem' }}>Recent Activity</h3>

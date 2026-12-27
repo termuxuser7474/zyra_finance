@@ -321,7 +321,7 @@ const CreditCards = () => {
       </div>
 
       {/* Toolbar */}
-      <div className="module-toolbar">
+      <div className="module-toolbar" data-tour="credit-cards-overview">
         <div className="module-tabs">
           <button className={`module-tab ${tab === 'cards' ? 'active' : ''}`} onClick={() => setTab('cards')}>
             <CreditCard size={14} /> Cards ({cards.length})

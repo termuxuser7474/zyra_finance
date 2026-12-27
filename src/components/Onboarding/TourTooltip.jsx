@@ -1,34 +1,62 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, ChevronLeft, ChevronRight, CheckCircle2, ArrowRight, LayoutDashboard, ReceiptText } from 'lucide-react';
+import {
+  X,
+  ChevronLeft,
+  ChevronRight,
+  CheckCircle2,
+  ArrowRight,
+  LayoutDashboard,
+  ReceiptText,
+  Compass
+} from 'lucide-react';
 import { BrandLogoMark } from '../ui/BrandLogo';
 
-const MARGIN = 16;
-const GAP = 16;
+const MARGIN = 14;
+const GAP = 14;
 
-const computeTooltipStyle = (rect, preferredPlacement, tooltipWidth, tooltipHeight) => {
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
+const computeTooltipStyle = (rect, viewport, preferredPlacement, tooltipSize) => {
+  const vw = viewport?.width || window.innerWidth;
+  const vh = viewport?.height || window.innerHeight;
+  const isMobile = vw <= 768;
 
-  // On compact mobile screens or missing target, dock cleanly centered/bottom
   if (!rect || preferredPlacement === 'center') {
     return {
+      position: 'fixed',
       top: '50%',
       left: '50%',
       transform: 'translate(-50%, -50%)',
-      position: 'fixed'
+      maxHeight: `${Math.max(240, vh - MARGIN * 2)}px`
     };
   }
 
-  if (vw <= 640) {
+  // Dedicated mobile bottom-panel layout (never overlaps target above it)
+  if (isMobile) {
+    const highlightingBottomNav = rect.top > vh - 96;
+    if (highlightingBottomNav) {
+      return {
+        position: 'fixed',
+        left: '10px',
+        right: '10px',
+        bottom: `${Math.max(76, Math.round(vh - rect.top + 12))}px`,
+        width: 'auto',
+        maxWidth: 'none',
+        maxHeight: `${Math.max(200, Math.round(rect.top - 28))}px`
+      };
+    }
     return {
-      bottom: '76px',
-      left: '12px',
-      right: '12px',
+      position: 'fixed',
+      left: '10px',
+      right: '10px',
+      bottom: 'max(10px, env(safe-area-inset-bottom))',
       width: 'auto',
       maxWidth: 'none',
-      position: 'fixed'
+      maxHeight: `${Math.max(200, Math.round(vh * 0.48))}px`
     };
   }
+
+  // Desktop / Laptop / Tablet smart collision-aware placement
+  const tw = Math.min(tooltipSize.width || 376, vw - MARGIN * 2);
+  const th = Math.min(tooltipSize.height || 260, vh - MARGIN * 2);
 
   const spaces = {
     bottom: vh - rect.bottom - GAP - MARGIN,
@@ -37,15 +65,15 @@ const computeTooltipStyle = (rect, preferredPlacement, tooltipWidth, tooltipHeig
     left: rect.left - GAP - MARGIN
   };
 
-  let placement = preferredPlacement || 'bottom';
   const fits = (dir) => {
-    if (dir === 'bottom' || dir === 'top') return spaces[dir] >= tooltipHeight;
-    return spaces[dir] >= tooltipWidth;
+    if (dir === 'bottom' || dir === 'top') return spaces[dir] >= th;
+    return spaces[dir] >= tw;
   };
 
+  let placement = preferredPlacement || 'bottom';
   if (!fits(placement)) {
-    const order = ['bottom', 'top', 'right', 'left'].sort((a, b) => spaces[b] - spaces[a]);
-    placement = order[0];
+    const ordered = ['bottom', 'right', 'top', 'left'].sort((a, b) => spaces[b] - spaces[a]);
+    placement = ordered[0];
   }
 
   let top = MARGIN;
@@ -53,26 +81,27 @@ const computeTooltipStyle = (rect, preferredPlacement, tooltipWidth, tooltipHeig
 
   if (placement === 'bottom') {
     top = rect.bottom + GAP;
-    left = rect.left + rect.width / 2 - tooltipWidth / 2;
+    left = rect.left + rect.width / 2 - tw / 2;
   } else if (placement === 'top') {
-    top = rect.top - tooltipHeight - GAP;
-    left = rect.left + rect.width / 2 - tooltipWidth / 2;
+    top = rect.top - th - GAP;
+    left = rect.left + rect.width / 2 - tw / 2;
   } else if (placement === 'right') {
-    top = rect.top + rect.height / 2 - tooltipHeight / 2;
+    top = rect.top + rect.height / 2 - th / 2;
     left = rect.right + GAP;
   } else if (placement === 'left') {
-    top = rect.top + rect.height / 2 - tooltipHeight / 2;
-    left = rect.left - tooltipWidth - GAP;
+    top = rect.top + rect.height / 2 - th / 2;
+    left = rect.left - tw - GAP;
   }
 
-  // Clamp strictly inside viewport bounds
-  left = Math.min(Math.max(MARGIN, left), Math.max(MARGIN, vw - tooltipWidth - MARGIN));
-  top = Math.min(Math.max(MARGIN, top), Math.max(MARGIN, vh - tooltipHeight - MARGIN));
+  // Clamp strictly inside visualViewport safe bounds
+  left = Math.min(Math.max(MARGIN, left), Math.max(MARGIN, vw - tw - MARGIN));
+  top = Math.min(Math.max(MARGIN, top), Math.max(MARGIN, vh - th - MARGIN));
 
   return {
+    position: 'fixed',
     top: `${Math.round(top)}px`,
     left: `${Math.round(left)}px`,
-    position: 'fixed'
+    maxHeight: `${Math.max(220, vh - MARGIN * 2)}px`
   };
 };
 
@@ -80,46 +109,67 @@ const TourTooltip = ({
   step,
   stepIndex,
   totalSteps,
+  tourMode,
   targetRect,
+  viewport,
   isCentered,
   onNext,
   onPrev,
   onSkip,
-  onComplete
+  onComplete,
+  onStartFullTour
 }) => {
   const cardRef = useRef(null);
   const primaryBtnRef = useRef(null);
-  const [size, setSize] = useState({ width: 380, height: 280 });
+  const [size, setSize] = useState({ width: 376, height: 260 });
 
   useEffect(() => {
-    if (cardRef.current) {
-      const box = cardRef.current.getBoundingClientRect();
+    const el = cardRef.current;
+    if (!el) return undefined;
+
+    const updateSize = () => {
+      const box = el.getBoundingClientRect();
       if (box.width > 0 && box.height > 0) {
-        setSize({ width: box.width, height: box.height });
+        setSize((prev) =>
+          Math.abs(prev.width - box.width) > 1 || Math.abs(prev.height - box.height) > 1
+            ? { width: box.width, height: box.height }
+            : prev
+        );
       }
-    }
+    };
+
+    updateSize();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateSize) : null;
+    if (ro) ro.observe(el);
+
     const focusTimer = setTimeout(() => {
       primaryBtnRef.current?.focus({ preventScroll: true });
     }, 60);
-    return () => clearTimeout(focusTimer);
-  }, [stepIndex]);
+
+    return () => {
+      clearTimeout(focusTimer);
+      if (ro) ro.disconnect();
+    };
+  }, [stepIndex, viewport?.width, viewport?.height]);
 
   const pct = Math.round(((stepIndex + 1) / totalSteps) * 100);
   const effectiveCentered = isCentered || !targetRect;
+  const isMobile = (viewport?.width || 1280) <= 768;
   const style = computeTooltipStyle(
     targetRect,
+    viewport,
     effectiveCentered ? 'center' : step.placement,
-    size.width,
-    size.height
+    size
   );
 
   const isFirst = stepIndex === 0;
   const isComplete = Boolean(step.isComplete);
+  const isLastContentStep = stepIndex === totalSteps - 2;
 
   return (
     <div
       ref={cardRef}
-      className={`tour-tooltip-card ${effectiveCentered ? 'centered' : ''}`}
+      className={`tour-tooltip-card ${effectiveCentered ? 'centered' : ''} ${isMobile && !effectiveCentered ? 'mobile-dock' : ''}`}
       style={style}
       role="dialog"
       aria-modal="true"
@@ -128,10 +178,11 @@ const TourTooltip = ({
       {/* Top Bar */}
       <div className="tour-tooltip-header">
         <div className="tour-brand-step">
-          <BrandLogoMark size={22} />
+          <BrandLogoMark size={20} />
           <span className="tour-step-counter">
-            Step {stepIndex + 1} of {totalSteps}
+            {stepIndex + 1} / {totalSteps}
           </span>
+          {step.group && <span className="tour-group-tag">{step.group}</span>}
         </div>
         <button
           type="button"
@@ -149,11 +200,11 @@ const TourTooltip = ({
         <div className="tour-progress-fill" style={{ width: `${pct}%` }} />
       </div>
 
-      {/* Body */}
+      {/* Scroll-safe Body */}
       <div className="tour-tooltip-body">
         {isComplete && (
           <div className="tour-complete-badge">
-            <CheckCircle2 size={28} color="var(--success)" />
+            <CheckCircle2 size={26} color="var(--success)" />
           </div>
         )}
         <h3 id="zyra-tour-title" className="tour-tooltip-title">
@@ -173,13 +224,19 @@ const TourTooltip = ({
       {/* Footer Actions */}
       {isComplete ? (
         <div className="tour-tooltip-footer complete">
+          {tourMode === 'essential' && onStartFullTour && (
+            <button type="button" className="tour-btn secondary" onClick={onStartFullTour}>
+              <Compass size={14} />
+              <span>Full Tour</span>
+            </button>
+          )}
           <button
             type="button"
             className="tour-btn secondary"
             onClick={() => onComplete('/transactions')}
           >
-            <ReceiptText size={15} />
-            <span>Explore Transactions</span>
+            <ReceiptText size={14} />
+            <span>Ledger</span>
           </button>
           <button
             ref={primaryBtnRef}
@@ -187,20 +244,20 @@ const TourTooltip = ({
             className="tour-btn primary"
             onClick={() => onComplete('/dashboard')}
           >
-            <LayoutDashboard size={15} />
-            <span>Go to Dashboard</span>
+            <LayoutDashboard size={14} />
+            <span>Dashboard</span>
           </button>
         </div>
       ) : (
         <div className="tour-tooltip-footer">
           <button type="button" className="tour-skip-link" onClick={onSkip}>
-            Skip Tour
+            Skip
           </button>
           <div className="tour-nav-btns">
             {!isFirst && (
               <button type="button" className="tour-btn secondary" onClick={onPrev}>
-                <ChevronLeft size={15} />
-                <span>Previous</span>
+                <ChevronLeft size={14} />
+                <span>Back</span>
               </button>
             )}
             <button
@@ -209,8 +266,8 @@ const TourTooltip = ({
               className="tour-btn primary"
               onClick={onNext}
             >
-              <span>{isFirst ? 'Start Tour' : 'Next'}</span>
-              {isFirst ? <ArrowRight size={15} /> : <ChevronRight size={15} />}
+              <span>{isFirst ? 'Start' : isLastContentStep ? 'Finish' : 'Next'}</span>
+              {isFirst ? <ArrowRight size={14} /> : <ChevronRight size={14} />}
             </button>
           </div>
         </div>
@@ -220,4 +277,3 @@ const TourTooltip = ({
 };
 
 export default TourTooltip;
-

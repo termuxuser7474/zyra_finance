@@ -1,97 +1,120 @@
-/* Zyra Finance — Interactive Guided Tour & Welcome Screen */
+/* Zyra Finance — Redesigned Guided Tour & Welcome Screen (60fps, light & dark) */
 
 .zyra-tour-portal,
 .tour-overlay-layer {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
   z-index: 100000;
   pointer-events: none;
 }
 
 .tour-overlay-svg {
   position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100vh;
-  height: 100dvh;
+  top: 0;
+  left: 0;
+  display: block;
   pointer-events: auto;
-}
-
-.tour-mask-cutout {
-  transition: x 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-    y 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-    width 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-    height 0.28s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tour-spotlight-ring {
   position: fixed;
-  border-radius: 12px;
-  border: 2px solid #3b82f6;
-  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.25), 0 0 28px rgba(79, 70, 229, 0.4);
+  border: 2px solid #0053fa;
+  box-shadow:
+    0 0 0 4px rgba(0, 83, 250, 0.24),
+    0 8px 28px rgba(0, 83, 250, 0.28);
   pointer-events: none;
-  transition: top 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-    left 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-    width 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-    height 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  transition:
+    top 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    left 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    width 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    height 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: top, left, width, height;
 }
 
 /* Tooltip Card */
 .tour-tooltip-card {
   z-index: 100002;
   pointer-events: auto;
-  width: min(390px, calc(100% - 24px));
-  max-width: 400px;
+  width: min(376px, calc(100vw - 28px));
+  max-width: 390px;
   background: var(--bg-modal, #ffffff);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-xl, 1.25rem);
-  box-shadow: 0 24px 50px -12px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(79, 70, 229, 0.14);
-  padding: 1.15rem 1.25rem 1.1rem;
+  border-radius: 18px;
+  box-shadow:
+    0 24px 48px -12px rgba(15, 23, 42, 0.38),
+    0 0 0 1px rgba(0, 83, 250, 0.14);
+  padding: 1rem 1.15rem 0.95rem;
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
-  transition: top 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-    left 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  gap: 0.7rem;
+  overflow: hidden;
+  box-sizing: border-box;
+  transition:
+    top 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    left 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 [data-theme='dark'] .tour-tooltip-card {
   background: var(--bg-modal, #111827);
   border-color: rgba(255, 255, 255, 0.14);
-  box-shadow: 0 28px 60px -12px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(99, 102, 241, 0.25);
+  box-shadow:
+    0 28px 60px -12px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(99, 102, 241, 0.28);
 }
 
 .tour-tooltip-card.centered {
-  width: min(440px, calc(100vw - 32px));
+  width: min(440px, calc(100vw - 28px));
   max-width: 440px;
-  padding: 1.35rem 1.5rem;
+  padding: 1.25rem 1.35rem 1.15rem;
+}
+
+.tour-tooltip-card.mobile-dock {
+  border-radius: 20px;
+  padding: 0.9rem 1rem 0.85rem;
+  transition: none;
+  box-shadow: 0 -8px 34px rgba(15, 23, 42, 0.34), 0 0 0 1px rgba(0, 83, 250, 0.18);
 }
 
 .tour-tooltip-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.5rem;
+  flex-shrink: 0;
 }
 
 .tour-brand-step {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  min-width: 0;
 }
 
 .tour-step-counter {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 700;
   color: var(--primary);
   background: var(--primary-subtle);
-  padding: 3px 9px;
+  padding: 2px 8px;
   border-radius: var(--radius-full);
-  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tour-group-tag {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tour-close-btn {
   width: 30px;
   height: 30px;
+  flex-shrink: 0;
   border-radius: var(--radius-md);
   border: 1px solid transparent;
   background: transparent;
@@ -100,7 +123,7 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .tour-close-btn:hover {
@@ -115,45 +138,50 @@
   border-radius: 999px;
   background: var(--bg-hover);
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .tour-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #0066ff 0%, #4f46e5 100%);
-  transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  background: linear-gradient(90deg, #0053fa 0%, #4f46e5 100%);
+  transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tour-tooltip-body {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.4rem;
+  overflow-y: auto;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
 }
 
 .tour-complete-badge {
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   background: var(--success-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .tour-tooltip-title {
   margin: 0;
-  font-size: 1.08rem;
+  font-size: 1.02rem;
   font-weight: 700;
   color: var(--text-primary);
   line-height: 1.3;
+  letter-spacing: -0.015em;
 }
 
 .tour-tooltip-desc {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   color: var(--text-secondary);
-  line-height: 1.5;
+  line-height: 1.48;
 }
 
 .tour-highlights-list {
@@ -161,23 +189,24 @@
   padding-left: 1.1rem;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 0.79rem;
+  gap: 3px;
+  font-size: 0.77rem;
   color: var(--text-primary);
   line-height: 1.4;
 }
 
 .tour-highlights-list li::marker {
-  color: var(--primary);
+  color: #0053fa;
 }
 
 .tour-tooltip-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  padding-top: 0.65rem;
+  gap: 0.6rem;
+  padding-top: 0.6rem;
   border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
 }
 
 .tour-tooltip-footer.complete {
@@ -198,8 +227,9 @@
   font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
-  padding: 4px 2px;
-  transition: color 0.15s ease;
+  padding: 6px 4px;
+  min-height: 36px;
+  transition: color 0.14s ease;
 }
 
 .tour-skip-link:hover {
@@ -210,21 +240,23 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 7px 14px;
+  gap: 5px;
+  min-height: 36px;
+  padding: 7px 13px;
   border-radius: var(--radius-md);
-  font-size: 0.81rem;
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
   border: 1px solid transparent;
-  transition: all 0.15s ease;
+  transition: background-color 0.14s ease, transform 0.14s ease;
   white-space: nowrap;
 }
 
 .tour-btn.lg {
   width: 100%;
-  padding: 11px 18px;
-  font-size: 0.9rem;
+  min-height: 44px;
+  padding: 10px 16px;
+  font-size: 0.88rem;
 }
 
 .tour-btn.primary {
@@ -258,33 +290,35 @@
   background: var(--bg-hover);
 }
 
-/* First-time Welcome Screen */
+/* First-time Welcome Screen (no heavy blur lag) */
 .tour-welcome-backdrop {
   position: fixed;
   inset: 0;
   z-index: 100000;
-  background: rgba(9, 13, 22, 0.72);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(9, 13, 22, 0.68);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 1rem;
+  box-sizing: border-box;
 }
 
 .tour-welcome-card {
   position: relative;
-  width: min(460px, 100%);
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
   background: var(--bg-modal, #ffffff);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-xl, 1.25rem);
-  padding: 2rem 1.75rem 1.75rem;
+  border-radius: 22px;
+  padding: 1.85rem 1.65rem 1.45rem;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.85rem;
+  gap: 0.75rem;
   box-shadow: 0 28px 60px -12px rgba(0, 0, 0, 0.45);
+  box-sizing: border-box;
 }
 
 [data-theme='dark'] .tour-welcome-card {
@@ -294,8 +328,8 @@
 
 .welcome-close {
   position: absolute;
-  top: 14px;
-  right: 14px;
+  top: 12px;
+  right: 12px;
 }
 
 .tour-welcome-brand {
@@ -312,12 +346,11 @@
   background: var(--primary-subtle);
   padding: 4px 10px;
   border-radius: var(--radius-full);
-  letter-spacing: 0.02em;
 }
 
 .tour-welcome-title {
   margin: 0;
-  font-size: 1.4rem;
+  font-size: 1.35rem;
   font-weight: 800;
   color: var(--text-primary);
   letter-spacing: -0.02em;
@@ -325,38 +358,48 @@
 
 .tour-welcome-subtitle {
   margin: 0;
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   color: var(--text-secondary);
-  line-height: 1.55;
-  max-width: 360px;
+  line-height: 1.5;
+  max-width: 340px;
 }
 
 .tour-welcome-actions {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
-  margin-top: 0.5rem;
+  gap: 0.55rem;
+  margin-top: 0.35rem;
 }
 
 .tour-welcome-secondary-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.55rem;
+  gap: 0.5rem;
 }
 
 @media (max-width: 480px) {
   .tour-welcome-card {
-    padding: 1.75rem 1.25rem 1.35rem;
+    padding: 1.5rem 1.15rem 1.15rem;
   }
-  .tour-tooltip-card {
-    padding: 1rem;
+  .tour-tooltip-card.mobile-dock .tour-btn {
+    min-height: 40px;
+    padding: 8px 12px;
   }
   .tour-tooltip-footer.complete {
-    justify-content: stretch;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
   }
   .tour-tooltip-footer.complete .tour-btn {
-    flex: 1;
+    width: 100%;
   }
 }
 
+@media (max-width: 340px) {
+  .tour-group-tag {
+    display: none;
+  }
+  .tour-welcome-secondary-row {
+    grid-template-columns: 1fr;
+  }
+}

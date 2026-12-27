@@ -166,7 +166,7 @@ const Investments = () => {
   return (
     <div className="module-page animation-fade-in">
       {/* Main Header & Navigation Tabs */}
-      <div className="module-toolbar">
+      <div className="module-toolbar" data-tour="investments-overview">
         <div className="module-toolbar-left">
           <h2>Investment Portfolio</h2>
           <p>{activeCount} active holding(s){archivedCount > 0 ? ` · ${archivedCount} archived` : ''} · Manual valuation mode</p>
@@ -244,7 +244,7 @@ const Investments = () => {
             </span>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '1rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '1rem' }}>
             <div className="entity-card">
               <h3 style={{ margin: 0, fontSize: '0.95rem' }}>Investment Allocation</h3>
               {allocation.length === 0 ? (

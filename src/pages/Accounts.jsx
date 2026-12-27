@@ -329,7 +329,7 @@ const Accounts = () => {
       </div>
 
       {/* Toolbar */}
-      <div className="module-toolbar">
+      <div className="module-toolbar" data-tour="accounts-overview">
         <div className="module-tabs">
           <button className={`module-tab ${tab === 'banks' ? 'active' : ''}`} onClick={() => setTab('banks')}>
             <Landmark size={14} /> Bank Accounts ({bankAccounts.length})

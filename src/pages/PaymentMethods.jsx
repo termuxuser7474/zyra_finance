@@ -115,7 +115,7 @@ const PaymentMethods = () => {
 
   return (
     <div className="module-page animation-fade-in">
-      <div className="module-toolbar">
+      <div className="module-toolbar" data-tour="payment-methods-overview">
         <div className="module-toolbar-left">
           <h2>UPI & Payment Applications</h2>
           <p>Link Google Pay, PhonePe, Paytm, Amazon Pay, or other UPI apps to their backing bank accounts</p>

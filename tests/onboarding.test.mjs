@@ -8,7 +8,13 @@ import {
   normalizeOnboardingState
 } from '../src/utils/onboardingUtils.js';
 
-import { TOUR_STEPS, LAST_TOUR_STEP_INDEX } from '../src/components/Onboarding/tourSteps.js';
+import {
+  TOUR_STEPS,
+  ESSENTIAL_TOUR_STEPS,
+  FULL_TOUR_STEPS,
+  LAST_TOUR_STEP_INDEX,
+  getTourStepsByMode
+} from '../src/components/Onboarding/tourSteps.js';
 
 describe('onboardingService.js — state isolation & normalization', () => {
   test('isolates storage keys per authenticated UID and sandbox', () => {
@@ -38,19 +44,31 @@ describe('onboardingService.js — state isolation & normalization', () => {
   });
 });
 
-describe('tourSteps.js — step completeness & route coverage', () => {
-  test('contains all 11 required tour steps in order with unique IDs', () => {
-    assert.equal(TOUR_STEPS.length, 11);
-    const ids = TOUR_STEPS.map((s) => s.id);
-    assert.equal(new Set(ids).size, 11);
-    assert.equal(TOUR_STEPS[0].id, 'welcome');
-    assert.equal(TOUR_STEPS[0].isCentered, true);
-    assert.equal(TOUR_STEPS[10].id, 'complete');
-    assert.equal(TOUR_STEPS[10].isComplete, true);
+describe('tourSteps.js — essential & full walkthrough coverage', () => {
+  test('contains focused essential intro with unique IDs and completion screen', () => {
+    assert.equal(ESSENTIAL_TOUR_STEPS.length, 9);
+    assert.equal(TOUR_STEPS.length, ESSENTIAL_TOUR_STEPS.length);
+    const ids = ESSENTIAL_TOUR_STEPS.map((s) => s.id);
+    assert.equal(new Set(ids).size, ESSENTIAL_TOUR_STEPS.length);
+    assert.equal(ESSENTIAL_TOUR_STEPS[0].id, 'welcome');
+    assert.equal(ESSENTIAL_TOUR_STEPS[0].isCentered, true);
+    assert.equal(ESSENTIAL_TOUR_STEPS[ESSENTIAL_TOUR_STEPS.length - 1].id, 'complete');
+    assert.equal(ESSENTIAL_TOUR_STEPS[ESSENTIAL_TOUR_STEPS.length - 1].isComplete, true);
   });
 
-  test('every non-centered step defines at least one valid selector and route', () => {
-    TOUR_STEPS.forEach((step) => {
+  test('contains full module walkthrough covering all live Zyra modules', () => {
+    assert.ok(FULL_TOUR_STEPS.length >= 16);
+    const ids = FULL_TOUR_STEPS.map((s) => s.id);
+    assert.equal(new Set(ids).size, FULL_TOUR_STEPS.length);
+    ['dashboard', 'add-income', 'add-expense', 'transactions', 'accounts', 'payment-methods', 'credit-cards', 'bills', 'gift-cards', 'investments', 'analytics', 'budgets', 'settings-data'].forEach((requiredId) => {
+      assert.ok(ids.includes(requiredId), `Missing module step: ${requiredId}`);
+    });
+    assert.equal(getTourStepsByMode('full'), FULL_TOUR_STEPS);
+    assert.equal(getTourStepsByMode('essential'), ESSENTIAL_TOUR_STEPS);
+  });
+
+  test('every non-centered step in both modes defines valid selectors and routes', () => {
+    [...ESSENTIAL_TOUR_STEPS, ...FULL_TOUR_STEPS].forEach((step) => {
       assert.ok(step.title && step.title.length > 0);
       assert.ok(step.description && step.description.length > 0);
       assert.ok(step.route && step.route.startsWith('/'));

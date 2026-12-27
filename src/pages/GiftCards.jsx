@@ -180,7 +180,7 @@ const GiftCards = () => {
       </div>
 
       {/* Toolbar */}
-      <div className="module-toolbar">
+      <div className="module-toolbar" data-tour="gift-cards-overview">
         <div className="module-toolbar-left">
           <h2>Gift Cards & Vouchers</h2>
           <p>Spending deducts only from the voucher balance — never from your bank accounts</p>

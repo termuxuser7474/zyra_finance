@@ -257,7 +257,7 @@ const BillsReminders = () => {
       </div>
 
       {/* Toolbar */}
-      <div className="module-toolbar">
+      <div className="module-toolbar" data-tour="bills-overview">
         <div className="module-tabs">
           <button className={`module-tab ${tab === 'reminders' ? 'active' : ''}`} onClick={() => setTab('reminders')}>
             <BellRing size={14} /> Payment Reminders ({reminderStats.items.length})

@@ -387,15 +387,17 @@
   }
   .notifications-popover {
     position: fixed;
-    top: 112px;
+    top: auto;
+    bottom: calc(74px + env(safe-area-inset-bottom));
     left: 12px;
     right: 12px;
     width: auto;
     max-width: calc(100% - 24px);
-    max-height: calc(100dvh - 196px);
+    max-height: min(65dvh, 420px);
+    z-index: 120;
   }
   .notif-list {
-    max-height: calc(100dvh - 252px);
+    max-height: min(52dvh, 350px);
   }
   .profile-dropdown {
     right: 0;

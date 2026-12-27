@@ -144,6 +144,19 @@
   text-overflow: ellipsis;
 }
 
+@media (max-width: 1280px) {
+  .sidebar {
+    width: 224px;
+  }
+  .sidebar-logo {
+    padding: 0 var(--spacing-md);
+  }
+  .nav-link {
+    font-size: 0.82rem;
+    padding: 0.52rem 0.7rem;
+  }
+}
+
 /* Mobile Responsive Bottom Bar + More Sheet */
 @media (max-width: 768px) {
   .sidebar {
@@ -187,11 +200,16 @@
     font-weight: 500;
     color: var(--text-secondary);
     flex: 1;
+    min-width: 0;
+    padding: 0 2px;
     height: 100%;
     position: relative;
     background: transparent;
     border: none;
     cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .mobile-nav-link.active {

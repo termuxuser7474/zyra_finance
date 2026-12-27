@@ -47,7 +47,7 @@ const InvestmentAnalyticsTab = ({ portfolioSummary, curr }) => {
         </span>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '1rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '1rem' }}>
         {/* Asset Allocation */}
         <div className="entity-card">
           <h3 style={{ margin: 0, fontSize: '0.95rem' }}>Asset Allocation</h3>
@@ -174,7 +174,7 @@ const InvestmentAnalyticsTab = ({ portfolioSummary, curr }) => {
       </div>
 
       {/* Dividend / Interest History + Contribution History */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '1rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '1rem' }}>
         <div className="module-table-card">
           <div className="module-table-header"><h3>Dividend &amp; Interest History</h3></div>
           <div className="module-table-scroll">
