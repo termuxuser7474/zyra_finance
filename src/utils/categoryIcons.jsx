@@ -62,7 +62,7 @@ export const CATEGORY_CONFIG = {
     icon: TrendingUp,
     color: '#6366f1', // Indigo
     bgLight: 'rgba(99, 102, 241, 0.14)',
-    label: 'Investments & Dividends'
+    label: 'Investment'
   },
   Freelance: {
     icon: Coins,

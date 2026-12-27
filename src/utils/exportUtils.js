@@ -40,10 +40,10 @@ export const exportToCSV = (transactions, context = {}) => {
   if (!transactions || !transactions.length) return;
 
   const headers = [
-    'ID', 'Transaction Number', 'Date', 'Type', 'Kind', 'Amount', 'Category', 'SubCategory',
-    'Instrument', 'Account / Source', 'Payment Mode', 'Nature', 'App Used', 'Merchant',
+    'ID', 'Transaction Number', 'Date', 'Type', 'Kind', 'Balance Impact', 'Amount', 'Category', 'SubCategory',
+    'Instrument', 'Account / Source', 'Payment Mode', 'Nature', 'Cash Split', 'Digital Split', 'App Used', 'Merchant',
     'For Whom', 'Description', 'Split Enabled', 'Debt Type', 'Total People', 'Paid By',
-    'Owes Details', 'Settled Tx ID'
+    'Owes Details', 'Settled Tx ID', 'Linked Investment ID'
   ];
 
   const csvContent = [
@@ -54,6 +54,12 @@ export const exportToCSV = (transactions, context = {}) => {
       const owesDetails = tx.split?.enabled && tx.split.owes
         ? tx.split.owes.map((o) => `${o.name} owes ${o.amount} (Settled: ${o.settled})`).join('; ')
         : '';
+      const cashSplit = tx.transactionNature === 'Mixed' && tx.mixedSplit
+        ? Number(tx.mixedSplit.cashAmount ?? tx.mixedSplit.offline ?? 0).toFixed(2)
+        : '';
+      const digitalSplit = tx.transactionNature === 'Mixed' && tx.mixedSplit
+        ? Number(tx.mixedSplit.digitalAmount ?? tx.mixedSplit.online ?? 0).toFixed(2)
+        : '';
 
       return [
         csvCell(tx.id),
@@ -61,6 +67,7 @@ export const exportToCSV = (transactions, context = {}) => {
         csvCell(new Date(tx.date).toLocaleDateString('en-IN')),
         csvCell(tx.type),
         csvCell(info.txKind),
+        csvCell(info.isRecordOnly ? 'Record Only (Historical)' : 'Affect Balance'),
         Number(tx.amount).toFixed(2),
         csvCell(tx.category || ''),
         csvCell(tx.subCategory || ''),
@@ -68,6 +75,8 @@ export const exportToCSV = (transactions, context = {}) => {
         csvCell(sourceLabel),
         csvCell(tx.paymentMode || ''),
         csvCell(tx.transactionNature || ''),
+        csvCell(cashSplit),
+        csvCell(digitalSplit),
         csvCell(tx.appUsed || ''),
         csvCell(tx.merchant || ''),
         csvCell(tx.forWhom || ''),
@@ -77,7 +86,8 @@ export const exportToCSV = (transactions, context = {}) => {
         csvCell(tx.split?.totalPeople || ''),
         csvCell(tx.split?.paidBy || ''),
         csvCell(owesDetails),
-        csvCell(tx.settledTransactionId || '')
+        csvCell(tx.settledTransactionId || ''),
+        csvCell(tx.investmentId || tx.linkedInvestmentId || '')
       ].join(',');
     })
   ].join('\n');

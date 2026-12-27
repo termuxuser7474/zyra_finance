@@ -14,6 +14,7 @@ import {
   groupByNature,
   groupByAccount,
   groupByPaymentApp,
+  groupInvestmentFlowsByMonth,
   getAnalyticsSummary,
   formatCurrency
 } from '../../utils/helpers';
@@ -131,6 +132,7 @@ const AnalyticsContainer = ({ transactions, hasActiveFilters = false, onResetFil
   }, [bills]);
 
   const summary = useMemo(() => getAnalyticsSummary(transactions), [transactions]);
+  const investmentFlowData = useMemo(() => groupInvestmentFlowsByMonth(transactions), [transactions]);
   const netSavings = summary.income - summary.expense;
   const savingsRate = summary.income > 0 ? ((netSavings / summary.income) * 100).toFixed(1) : '0';
 
@@ -187,6 +189,16 @@ const AnalyticsContainer = ({ transactions, hasActiveFilters = false, onResetFil
           <div className="summary-info">
             <p className="summary-label">Savings Rate</p>
             <h3 className="summary-val">{savingsRate}%</h3>
+          </div>
+        </Card>
+        <Card className="summary-card">
+          <div className="summary-icon-box primary"><TrendingUp size={22} /></div>
+          <div className="summary-info">
+            <p className="summary-label">Investment Outflows</p>
+            <h3 className="summary-val text-primary">{formatCurrency(summary.invested, curr)}</h3>
+            <span style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+              Separate from expenses{summary.historicalExpense > 0 ? ` · Hist. Spend: ${formatCurrency(summary.historicalExpense, curr)}` : ''}
+            </span>
           </div>
         </Card>
       </div>
@@ -379,7 +391,33 @@ const AnalyticsContainer = ({ transactions, hasActiveFilters = false, onResetFil
         </Card>
       </div>
 
-      {/* Row 5: Online vs Offline + Bill History / Investment Allocation */}
+      {/* Row 5: Investment Flows (Separate from Consumption) */}
+      {investmentFlowData.length > 0 && (
+        <Card className="chart-wrapper" noPadding>
+          <div className="chart-header-padded">
+            <div>
+              <h3 className="chart-title">Investment Outflows vs Redemptions &amp; Returns</h3>
+              <p className="chart-sub">Tracked separately from ordinary consumption expenses</p>
+            </div>
+          </div>
+          <div className="chart-body">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={220}>
+              <BarChart data={investmentFlowData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-subtle)" />
+                <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} tickLine={false} />
+                <YAxis stroke="var(--text-secondary)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => formatAxisTick(v, curr)} />
+                <Tooltip content={<CustomTooltip currency={curr} />} />
+                <Legend verticalAlign="top" height={30} iconType="circle" wrapperStyle={{ fontSize: '0.75rem' }} />
+                <Bar dataKey="Invested" fill="#4F46E5" radius={[5, 5, 0, 0]} name="Invested" />
+                <Bar dataKey="Redeemed" fill="#0EA5E9" radius={[5, 5, 0, 0]} name="Redeemed" />
+                <Bar dataKey="Returns" fill="#10B981" radius={[5, 5, 0, 0]} name="Dividends / Interest" />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+      )}
+
+      {/* Row 6: Online vs Offline + Bill History / Investment Allocation */}
       <div className="analytics-grid top-row">
         <Card className="chart-wrapper" noPadding>
           <div className="chart-header-padded">

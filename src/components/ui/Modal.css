@@ -6,9 +6,9 @@
   height: 100vh;
   height: 100dvh;
   height: var(--modal-vh, 100dvh);
-  background-color: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background-color: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -16,8 +16,9 @@
   padding: 1.5rem 1rem;
   overflow: hidden;
   overscroll-behavior: contain;
-  animation: modalFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: modalFadeIn 0.15s ease-out;
   box-sizing: border-box;
+  will-change: opacity;
 }
 
 .ui-modal-content {
@@ -35,11 +36,12 @@
     0 25px 50px -12px rgba(0, 0, 0, 0.35),
     0 0 0 1px rgba(0, 0, 0, 0.05),
     0 10px 20px -5px rgba(0, 0, 0, 0.1);
-  animation: modalScaleUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: modalScaleUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
   overflow: hidden;
   min-height: 0;
   margin: auto;
+  will-change: transform, opacity;
 }
 
 [data-theme='dark'] .ui-modal-content {

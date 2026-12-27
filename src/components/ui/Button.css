@@ -41,10 +41,9 @@
 
 /* Secondary Variant */
 .variant-secondary {
-  background-color: transparent;
+  background-color: var(--bg-card);
   color: var(--text-primary);
   border: 1px solid var(--border-color);
-  backdrop-filter: blur(var(--glass-blur));
 }
 
 .variant-secondary:hover:not(:disabled) {

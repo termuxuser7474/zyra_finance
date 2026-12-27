@@ -1,10 +1,14 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { storageService } from '../services/storageService';
 import { useAuth } from './AuthContext';
 import { sortByRecent } from '../utils/helpers';
 import {
   DEFAULT_CASH_ACCOUNT_ID,
+  DEFAULT_INVESTMENT_PLATFORMS,
+  isFixedUnitInvestment,
+  normalizeInvestmentSubCategory,
+  isRecordOnlyTransaction,
   computeCashFlowSummary,
   computeAccountBalances,
   computeCreditCardBalances,
@@ -29,8 +33,242 @@ const COLLECTIONS = [
   'reminders',
   'giftCards',
   'investments',
+  'investmentGoals',
+  'investmentPlatforms',
   'statements'
 ];
+
+/**
+ * Removes a single trade entry (by tradeId or sourceTransactionId) from an investment holding
+ * and accurately recalculates quantity, avgPurchasePrice, investedAmount, realizedPnL, dividends, interest, fees.
+ */
+const reverseTradeFromHolding = (holding, matchTradeId, matchTxId) => {
+  const trades = Array.isArray(holding.trades) ? holding.trades : [];
+  const idx = trades.findIndex(
+    (t) => (matchTradeId && t.id === matchTradeId) || (matchTxId && t.sourceTransactionId === matchTxId)
+  );
+  if (idx === -1) return { holding, removed: null };
+
+  const removed = trades[idx];
+  const remainingTrades = trades.filter((_, i) => i !== idx);
+  const isFixed = isFixedUnitInvestment(holding.category);
+
+  let nextQty = Number(holding.quantity) || 0;
+  let nextInvestedMinor = toMinor(holding.investedAmount ?? 0);
+  let nextAvg = Number(holding.avgPurchasePrice ?? holding.purchasePrice ?? 0);
+  let nextRealizedMinor = toMinor(holding.realizedPnL || 0);
+  let nextDividendMinor = toMinor(holding.dividendReceived || 0);
+  let nextInterestMinor = toMinor(holding.interestReceived || 0);
+  let nextFeesMinor = toMinor(holding.feesTotal || 0);
+
+  const trQty = Number(removed.qty) || 0;
+  const trTotalMinor = toMinor(removed.total ?? removed.amount ?? 0);
+
+  if (removed.action === 'buy' || removed.action === 'additional') {
+    if (isFixed) {
+      nextInvestedMinor = Math.max(0, nextInvestedMinor - trTotalMinor);
+      nextQty = 1;
+      nextAvg = fromMinor(nextInvestedMinor);
+    } else {
+      const prevCostMinor = Math.round(toMinor(nextAvg) * nextQty);
+      const newQty = Math.max(0, Number((nextQty - trQty).toFixed(4)));
+      const newCostMinor = Math.max(0, prevCostMinor - trTotalMinor);
+      nextQty = newQty;
+      nextInvestedMinor = newCostMinor;
+      nextAvg = newQty > 0 ? fromMinor(Math.round(newCostMinor / newQty)) : nextAvg;
+    }
+  } else if (removed.action === 'sell' || removed.action === 'partial_withdrawal' || removed.action === 'full_withdrawal') {
+    const costSoldMinor = trTotalMinor - toMinor(removed.realizedPnL || 0);
+    nextRealizedMinor -= toMinor(removed.realizedPnL || 0);
+    if (isFixed) {
+      nextInvestedMinor = Math.max(0, nextInvestedMinor + Math.max(0, costSoldMinor));
+      nextQty = 1;
+      nextAvg = fromMinor(nextInvestedMinor);
+    } else {
+      nextQty = Number((nextQty + trQty).toFixed(4));
+      nextInvestedMinor = Math.max(0, Math.round(toMinor(nextAvg) * nextQty));
+    }
+  } else if (removed.action === 'dividend') {
+    nextDividendMinor = Math.max(0, nextDividendMinor - trTotalMinor);
+  } else if (removed.action === 'interest') {
+    nextInterestMinor = Math.max(0, nextInterestMinor - trTotalMinor);
+  } else if (removed.action === 'fee') {
+    nextFeesMinor = Math.max(0, nextFeesMinor - trTotalMinor);
+  }
+
+  return {
+    removed,
+    holding: {
+      ...holding,
+      quantity: nextQty,
+      avgPurchasePrice: nextAvg,
+      purchasePrice: nextAvg,
+      investedAmount: fromMinor(nextInvestedMinor),
+      realizedPnL: fromMinor(nextRealizedMinor),
+      dividendReceived: fromMinor(nextDividendMinor),
+      interestReceived: fromMinor(nextInterestMinor),
+      feesTotal: fromMinor(nextFeesMinor),
+      status: holding.archived ? 'archived' : (isFixed ? (nextInvestedMinor > 0 ? 'active' : 'closed') : (nextQty > 0 ? 'active' : 'closed')),
+      trades: remainingTrades,
+      updatedAt: Date.now()
+    }
+  };
+};
+
+/**
+ * Applies a single investment trade (buy/additional/sell/withdrawal/dividend/interest/fee/valuation_adjustment)
+ * to a holding object immutably with decimal-safe minor units.
+ */
+const applyTradeToHolding = (holding, {
+  tradeId,
+  action,
+  qty = 1,
+  price = 0,
+  totalAmt = 0,
+  fees = 0,
+  date,
+  notes = '',
+  sourceTransactionId = null,
+  affectBalance = true
+}) => {
+  const isFixed = isFixedUnitInvestment(holding.category);
+  const tradeDate = date ? new Date(date).toISOString() : new Date().toISOString();
+  const totalMinor = toMinor(totalAmt);
+  const feesMinor = toMinor(fees);
+  const prevQty = Number(holding.quantity) || 0;
+  const prevAvg = Number(holding.avgPurchasePrice ?? holding.purchasePrice ?? 0);
+  const prevInvestedMinor = isFixed
+    ? toMinor(holding.investedAmount ?? holding.principalAmount ?? prevAvg)
+    : Math.round(toMinor(prevAvg) * prevQty);
+
+  const existingTrades = Array.isArray(holding.trades) ? holding.trades : [];
+  if (sourceTransactionId && existingTrades.some((t) => t.sourceTransactionId === sourceTransactionId)) {
+    return { holding, tradeEntry: null };
+  }
+
+  let updatedHolding = { ...holding, updatedAt: Date.now() };
+  let tradeEntry = {
+    id: tradeId || uuidv4().slice(0, 8),
+    action,
+    qty: Number(qty) || (isFixed ? 1 : 0),
+    price: fromMinor(toMinor(price)),
+    total: fromMinor(totalMinor),
+    fees: fromMinor(feesMinor),
+    date: tradeDate,
+    notes: notes || '',
+    affectBalance: Boolean(affectBalance),
+    sourceTransactionId: sourceTransactionId || null
+  };
+
+  if (action === 'buy' || action === 'additional') {
+    if (isFixed) {
+      const nextInvMinor = prevInvestedMinor + totalMinor;
+      updatedHolding = {
+        ...updatedHolding,
+        quantity: 1,
+        investedAmount: fromMinor(nextInvMinor),
+        principalAmount: fromMinor(nextInvMinor),
+        avgPurchasePrice: fromMinor(nextInvMinor),
+        purchasePrice: fromMinor(nextInvMinor),
+        feesTotal: fromMinor(toMinor(holding.feesTotal || 0) + feesMinor),
+        status: holding.archived ? 'archived' : 'active'
+      };
+    } else {
+      const effQty = Number(qty) > 0 ? Number(qty) : 1;
+      const newQty = Number((prevQty + effQty).toFixed(4));
+      const newCostMinor = prevInvestedMinor + totalMinor;
+      const newAvg = fromMinor(Math.round(newCostMinor / newQty));
+      updatedHolding = {
+        ...updatedHolding,
+        quantity: newQty,
+        investedAmount: fromMinor(newCostMinor),
+        avgPurchasePrice: newAvg,
+        purchasePrice: newAvg,
+        feesTotal: fromMinor(toMinor(holding.feesTotal || 0) + feesMinor),
+        status: holding.archived ? 'archived' : 'active'
+      };
+    }
+  } else if (action === 'sell' || action === 'partial_withdrawal' || action === 'full_withdrawal') {
+    if (isFixed) {
+      const isFull = action === 'full_withdrawal' || totalMinor >= prevInvestedMinor;
+      const costSoldMinor = isFull ? prevInvestedMinor : Math.min(prevInvestedMinor, totalMinor);
+      const realizedDeltaMinor = totalMinor - costSoldMinor;
+      const remainingMinor = isFull ? 0 : Math.max(0, prevInvestedMinor - costSoldMinor);
+      updatedHolding = {
+        ...updatedHolding,
+        quantity: isFull ? 0 : 1,
+        investedAmount: fromMinor(remainingMinor),
+        avgPurchasePrice: fromMinor(remainingMinor),
+        purchasePrice: fromMinor(remainingMinor),
+        realizedPnL: fromMinor(toMinor(holding.realizedPnL || 0) + realizedDeltaMinor),
+        feesTotal: fromMinor(toMinor(holding.feesTotal || 0) + feesMinor),
+        status: holding.archived ? 'archived' : (remainingMinor > 0 ? 'active' : 'closed')
+      };
+      tradeEntry.realizedPnL = fromMinor(realizedDeltaMinor);
+    } else {
+      const sellQty = action === 'full_withdrawal' ? prevQty : Math.min(prevQty, Number(qty) || 0);
+      if (sellQty <= 0) throw new Error('Sell/withdrawal quantity must be positive and within your holding.');
+      const costOfSoldMinor = Math.round(toMinor(prevAvg) * sellQty);
+      const realizedDeltaMinor = totalMinor - costOfSoldMinor - feesMinor;
+      const remainingQty = action === 'full_withdrawal' ? 0 : Math.max(0, Number((prevQty - sellQty).toFixed(4)));
+      const remainingInvestedMinor = Math.round(toMinor(prevAvg) * remainingQty);
+      updatedHolding = {
+        ...updatedHolding,
+        quantity: remainingQty,
+        investedAmount: fromMinor(remainingInvestedMinor),
+        realizedPnL: fromMinor(toMinor(holding.realizedPnL || 0) + realizedDeltaMinor),
+        feesTotal: fromMinor(toMinor(holding.feesTotal || 0) + feesMinor),
+        status: holding.archived ? 'archived' : (remainingQty > 0 ? 'active' : 'closed')
+      };
+      tradeEntry.qty = sellQty;
+      tradeEntry.realizedPnL = fromMinor(realizedDeltaMinor);
+    }
+  } else if (action === 'dividend') {
+    updatedHolding = {
+      ...updatedHolding,
+      dividendReceived: fromMinor(toMinor(holding.dividendReceived || 0) + totalMinor)
+    };
+  } else if (action === 'interest') {
+    updatedHolding = {
+      ...updatedHolding,
+      interestReceived: fromMinor(toMinor(holding.interestReceived || 0) + totalMinor)
+    };
+  } else if (action === 'fee') {
+    updatedHolding = {
+      ...updatedHolding,
+      feesTotal: fromMinor(toMinor(holding.feesTotal || 0) + totalMinor)
+    };
+  } else if (action === 'valuation_adjustment') {
+    const newPrice = fromMinor(toMinor(price || totalAmt));
+    const newValue = isFixed ? newPrice : fromMinor(Math.round(toMinor(newPrice) * prevQty));
+    const hist = Array.isArray(holding.valuationHistory) ? holding.valuationHistory : [];
+    const dateKey = tradeDate.slice(0, 10);
+    const nextHist = [
+      ...hist.filter((pt) => String(pt.date).slice(0, 10) !== dateKey),
+      {
+        date: dateKey,
+        price: newPrice,
+        qty: isFixed ? 1 : prevQty,
+        value: newValue,
+        investedAmount: fromMinor(prevInvestedMinor),
+        source: 'manual'
+      }
+    ].sort((a, b) => a.date.localeCompare(b.date));
+    updatedHolding = {
+      ...updatedHolding,
+      currentPrice: newPrice,
+      currentNav: holding.category === 'mutual_fund' || holding.category === 'sip' ? newPrice : holding.currentNav,
+      priceSource: 'manual',
+      lastValuationDate: dateKey,
+      valuationHistory: nextHist
+    };
+    tradeEntry.total = newValue;
+    tradeEntry.price = newPrice;
+  }
+
+  updatedHolding.trades = [...existingTrades, tradeEntry];
+  return { holding: updatedHolding, tradeEntry };
+};
 
 export const FinanceProvider = ({ children }) => {
   const { user, loading: authLoading } = useAuth();
@@ -44,10 +282,13 @@ export const FinanceProvider = ({ children }) => {
   const [reminders, setReminders] = useState(() => storageService.getLocalCollection('reminders'));
   const [giftCards, setGiftCards] = useState(() => storageService.getLocalCollection('giftCards'));
   const [investments, setInvestments] = useState(() => storageService.getLocalCollection('investments'));
+  const [investmentGoals, setInvestmentGoals] = useState(() => storageService.getLocalCollection('investmentGoals'));
+  const [investmentPlatforms, setInvestmentPlatforms] = useState(() => storageService.getLocalCollection('investmentPlatforms'));
   const [statements, setStatements] = useState(() => storageService.getLocalCollection('statements'));
 
   const [loading, setLoading] = useState(false);
   const [syncError, setSyncError] = useState(null);
+  const inFlightTxIdsRef = useRef(new Set());
 
   const getSetter = useCallback((colName) => {
     switch (colName) {
@@ -58,6 +299,8 @@ export const FinanceProvider = ({ children }) => {
       case 'reminders': return setReminders;
       case 'giftCards': return setGiftCards;
       case 'investments': return setInvestments;
+      case 'investmentGoals': return setInvestmentGoals;
+      case 'investmentPlatforms': return setInvestmentPlatforms;
       case 'statements': return setStatements;
       default: return null;
     }
@@ -122,6 +365,8 @@ export const FinanceProvider = ({ children }) => {
       setReminders(storageService.getLocalCollection('reminders'));
       setGiftCards(storageService.getLocalCollection('giftCards'));
       setInvestments(storageService.getLocalCollection('investments'));
+      setInvestmentGoals(storageService.getLocalCollection('investmentGoals'));
+      setInvestmentPlatforms(storageService.getLocalCollection('investmentPlatforms'));
       setStatements(storageService.getLocalCollection('statements'));
       setSyncError(null);
     };
@@ -143,6 +388,8 @@ export const FinanceProvider = ({ children }) => {
       reminders,
       giftCards,
       investments,
+      investmentGoals,
+      investmentPlatforms,
       statements
     }[colName] || [];
 
@@ -183,7 +430,7 @@ export const FinanceProvider = ({ children }) => {
       return updated;
     });
     return record;
-  }, [user, getSetter, accounts, paymentApps, creditCards, bills, reminders, giftCards, investments, statements]);
+  }, [user, getSetter, accounts, paymentApps, creditCards, bills, reminders, giftCards, investments, investmentGoals, investmentPlatforms, statements]);
 
   const deleteItem = useCallback(async (colName, id) => {
     const setter = getSetter(colName);
@@ -216,34 +463,190 @@ export const FinanceProvider = ({ children }) => {
     return err?.message || `Failed to save ${label}.`;
   };
 
-  const addTransaction = useCallback(async (transaction) => {
-    const existing = transaction.id ? transactions.find((t) => t.id === transaction.id) : null;
-    const tx = {
+  const normalizeTxPayload = (transaction, existing = null) => {
+    const cleanAmount = fromMinor(toMinor(transaction.amount ?? existing?.amount));
+    const txNature = transaction.transactionNature ?? existing?.transactionNature ?? 'Online';
+    const isMixed = txNature === 'Mixed' && transaction.mixedSplit;
+    const mixedSplit = isMixed
+      ? {
+          online: fromMinor(toMinor(transaction.mixedSplit.digitalAmount ?? transaction.mixedSplit.online ?? 0)),
+          offline: fromMinor(toMinor(transaction.mixedSplit.cashAmount ?? transaction.mixedSplit.offline ?? 0)),
+          cashAmount: fromMinor(toMinor(transaction.mixedSplit.cashAmount ?? transaction.mixedSplit.offline ?? 0)),
+          digitalAmount: fromMinor(toMinor(transaction.mixedSplit.digitalAmount ?? transaction.mixedSplit.online ?? 0)),
+          cashAccountId: transaction.mixedSplit.cashAccountId || DEFAULT_CASH_ACCOUNT_ID,
+          digitalAccountId: transaction.mixedSplit.digitalAccountId || '',
+          digitalPaymentAppId: transaction.mixedSplit.digitalPaymentAppId || '',
+          digitalAppUsed: transaction.mixedSplit.digitalAppUsed || '',
+          digitalPaymentMode: transaction.mixedSplit.digitalPaymentMode || 'UPI'
+        }
+      : null;
+
+    const balanceImpact = transaction.balanceImpact || (transaction.isHistorical && transaction.affectBalance === false ? 'record_only' : 'affect_balance');
+    const isHistorical = balanceImpact === 'record_only' ? true : Boolean(transaction.isHistorical);
+
+    return {
+      ...existing,
       ...transaction,
-      id: transaction.id || uuidv4(),
-      transactionNumber: transaction.transactionNumber || `TX-${Date.now().toString().slice(-4)}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`,
+      id: existing?.id || transaction.id || uuidv4(),
+      transactionNumber: transaction.transactionNumber || existing?.transactionNumber || `TX-${Date.now().toString().slice(-4)}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`,
       createdAt: existing?.createdAt ?? transaction.createdAt ?? Date.now(),
       updatedAt: Date.now(),
-      amount: fromMinor(toMinor(transaction.amount))
+      amount: cleanAmount,
+      transactionNature: txNature,
+      mixedSplit,
+      balanceImpact,
+      isHistorical,
+      affectBalance: balanceImpact !== 'record_only'
     };
+  };
 
-    if (user) {
-      try {
-        await storageService.saveFirestoreTransaction(user.uid, tx);
-      } catch (err) {
-        throw new Error(formatFirestoreError(err, 'transactions'));
-      }
+  const addTransaction = useCallback(async (transaction) => {
+    const candidateId = transaction.id || uuidv4();
+    if (inFlightTxIdsRef.current.has(candidateId)) {
+      throw new Error('This transaction is already being saved.');
     }
+    inFlightTxIdsRef.current.add(candidateId);
 
-    setTransactions((prev) => {
-      const updated = [tx, ...prev.filter((t) => t.id !== tx.id)];
-      const sorted = sortByRecent(updated);
-      if (!user) storageService.saveLocalTransactions(sorted);
-      return sorted;
-    });
+    try {
+      const existing = transactions.find((t) => t.id === candidateId) || null;
+      const shouldSyncHolding =
+        transaction.category === 'Investment' &&
+        transaction.affectHolding !== false &&
+        (transaction.linkedInvestmentId || transaction.createNewInvestment) &&
+        !existing;
 
-    return tx;
-  }, [user, transactions]);
+      let invToSave = null;
+      let txOverrides = {};
+
+      if (shouldSyncHolding) {
+        const subCat = normalizeInvestmentSubCategory(transaction.investmentSubCategory || transaction.subCategory);
+        const isFixed = isFixedUnitInvestment(subCat);
+        const qty = Number(transaction.investmentQty) > 0 ? Number(transaction.investmentQty) : 1;
+        const unitPrice = Number(transaction.investmentPrice) > 0
+          ? fromMinor(toMinor(transaction.investmentPrice))
+          : (isFixed ? fromMinor(toMinor(transaction.amount)) : fromMinor(Math.round(toMinor(transaction.amount) / qty)));
+        const tradeId = `tr-${uuidv4().slice(0, 8)}`;
+
+        if (transaction.linkedInvestmentId) {
+          const target = investments.find((h) => h.id === transaction.linkedInvestmentId);
+          if (target) {
+            const action = transaction.investmentAction || 'additional';
+            const res = applyTradeToHolding(target, {
+              tradeId,
+              action,
+              qty,
+              price: unitPrice,
+              totalAmt: transaction.amount,
+              fees: transaction.investmentFees || 0,
+              date: transaction.date,
+              notes: transaction.description,
+              sourceTransactionId: candidateId,
+              affectBalance: transaction.balanceImpact !== 'record_only'
+            });
+            invToSave = res.holding;
+            txOverrides = {
+              investmentId: target.id,
+              linkedInvestmentId: target.id,
+              investmentTradeId: res.tradeEntry?.id || tradeId,
+              createNewInvestment: false
+            };
+          }
+        } else if (transaction.createNewInvestment) {
+          // Prevent duplicate creation linked to same sourceTransactionId
+          const existingBySource = investments.find((h) => h.sourceTransactionId === candidateId);
+          if (!existingBySource) {
+            const newInvId = `inv-${uuidv4().slice(0, 8)}`;
+            const newInv = {
+              id: newInvId,
+              name: (transaction.newInvestmentName || transaction.description || 'New Investment').trim(),
+              symbol: '',
+              exchange: '',
+              category: subCat,
+              subCategory: subCat,
+              platform: transaction.investmentPlatform || 'Other Platforms',
+              quantity: isFixed ? 1 : qty,
+              avgPurchasePrice: isFixed ? fromMinor(toMinor(transaction.amount)) : unitPrice,
+              purchasePrice: isFixed ? fromMinor(toMinor(transaction.amount)) : unitPrice,
+              investedAmount: fromMinor(toMinor(transaction.amount)),
+              currentPrice: null,
+              priceSource: 'manual',
+              investmentDate: (transaction.date || new Date().toISOString()).slice(0, 10),
+              realizedPnL: 0,
+              dividendReceived: 0,
+              interestReceived: 0,
+              feesTotal: fromMinor(toMinor(transaction.investmentFees || 0)),
+              goalId: transaction.investmentGoalId || '',
+              status: 'active',
+              archived: false,
+              sourceTransactionId: candidateId,
+              notes: transaction.description || '',
+              trades: [
+                {
+                  id: tradeId,
+                  action: 'buy',
+                  qty: isFixed ? 1 : qty,
+                  price: isFixed ? fromMinor(toMinor(transaction.amount)) : unitPrice,
+                  total: fromMinor(toMinor(transaction.amount)),
+                  fees: fromMinor(toMinor(transaction.investmentFees || 0)),
+                  date: transaction.date || new Date().toISOString(),
+                  notes: transaction.description || '',
+                  affectBalance: transaction.balanceImpact !== 'record_only',
+                  sourceTransactionId: candidateId
+                }
+              ],
+              valuationHistory: [],
+              createdAt: Date.now(),
+              updatedAt: Date.now()
+            };
+            invToSave = newInv;
+            txOverrides = {
+              investmentId: newInvId,
+              linkedInvestmentId: newInvId,
+              investmentTradeId: tradeId,
+              createNewInvestment: false
+            };
+          }
+        }
+      }
+
+      const tx = normalizeTxPayload({ ...transaction, ...txOverrides, id: candidateId }, existing);
+
+      if (user) {
+        try {
+          if (invToSave) {
+            await storageService.commitFirestoreBatch(user.uid, [
+              { type: 'set', colName: 'transactions', id: tx.id, data: tx },
+              { type: 'set', colName: 'investments', id: invToSave.id, data: invToSave }
+            ]);
+          } else {
+            await storageService.saveFirestoreTransaction(user.uid, tx);
+          }
+        } catch (err) {
+          throw new Error(formatFirestoreError(err, 'transactions'));
+        }
+      }
+
+      setTransactions((prev) => {
+        const updated = [tx, ...prev.filter((t) => t.id !== tx.id)];
+        const sorted = sortByRecent(updated);
+        if (!user) storageService.saveLocalTransactions(sorted);
+        return sorted;
+      });
+
+      if (invToSave) {
+        setInvestments((prev) => {
+          const exists = prev.some((h) => h.id === invToSave.id);
+          const updated = exists ? prev.map((h) => (h.id === invToSave.id ? invToSave : h)) : [invToSave, ...prev];
+          if (!user) storageService.saveLocalCollection('investments', updated);
+          return updated;
+        });
+      }
+
+      return tx;
+    } finally {
+      inFlightTxIdsRef.current.delete(candidateId);
+    }
+  }, [user, transactions, investments]);
 
   const updateTransaction = useCallback(async (id, updatedData) => {
     const existing = transactions.find((t) => t.id === id);
@@ -251,19 +654,154 @@ export const FinanceProvider = ({ children }) => {
       throw new Error('Transaction not found.');
     }
 
-    const targetTransaction = {
-      ...existing,
-      ...updatedData,
-      id,
-      createdAt: existing.createdAt ?? updatedData.createdAt ?? Date.now(),
-      amount: fromMinor(toMinor(updatedData.amount ?? existing.amount)),
-      updatedAt: Date.now(),
-      transactionNumber: updatedData.transactionNumber || existing.transactionNumber || `TX-${Date.now().toString().slice(-4)}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`
-    };
+    const invMap = new Map(investments.map((h) => [h.id, h]));
+    const modifiedInvIds = new Set();
+    const deletedInvIds = new Set();
+
+    // 1. Reverse previous holding link if present
+    const prevInvId = existing.linkedInvestmentId || existing.investmentId;
+    const prevShouldHold = existing.affectHolding !== false && Boolean(prevInvId);
+    const nextInvId = updatedData.linkedInvestmentId ?? updatedData.investmentId ?? '';
+    const nextIsInvestment = (updatedData.category ?? existing.category) === 'Investment';
+    const nextShouldHold = nextIsInvestment && updatedData.affectHolding !== false && (Boolean(nextInvId) || Boolean(updatedData.createNewInvestment));
+
+    const tradeChanged =
+      prevInvId !== nextInvId ||
+      prevShouldHold !== nextShouldHold ||
+      toMinor(existing.amount) !== toMinor(updatedData.amount ?? existing.amount) ||
+      existing.investmentAction !== updatedData.investmentAction ||
+      Number(existing.investmentQty || 0) !== Number(updatedData.investmentQty || 0) ||
+      toMinor(existing.investmentPrice || 0) !== toMinor(updatedData.investmentPrice || 0);
+
+    let nextTxOverrides = {};
+
+    if (tradeChanged && prevShouldHold && prevInvId && invMap.has(prevInvId)) {
+      const oldHolding = invMap.get(prevInvId);
+      // Only remove the whole holding if it was exclusively created by this tx and has <= 1 trade
+      if (oldHolding.sourceTransactionId === id && (oldHolding.trades || []).length <= 1 && !nextShouldHold) {
+        deletedInvIds.add(prevInvId);
+        invMap.delete(prevInvId);
+      } else {
+        const { holding: reversed } = reverseTradeFromHolding(oldHolding, existing.investmentTradeId, id);
+        invMap.set(prevInvId, reversed);
+        modifiedInvIds.add(prevInvId);
+      }
+    }
+
+    // 2. Apply updated holding link if applicable
+    if (tradeChanged && nextShouldHold) {
+      const subCat = normalizeInvestmentSubCategory(updatedData.investmentSubCategory || updatedData.subCategory || existing.subCategory);
+      const isFixed = isFixedUnitInvestment(subCat);
+      const amt = fromMinor(toMinor(updatedData.amount ?? existing.amount));
+      const qty = Number(updatedData.investmentQty) > 0 ? Number(updatedData.investmentQty) : 1;
+      const unitPrice = Number(updatedData.investmentPrice) > 0
+        ? fromMinor(toMinor(updatedData.investmentPrice))
+        : (isFixed ? amt : fromMinor(Math.round(toMinor(amt) / qty)));
+      const tradeId = `tr-${uuidv4().slice(0, 8)}`;
+
+      if (nextInvId && invMap.has(nextInvId)) {
+        const target = invMap.get(nextInvId);
+        const res = applyTradeToHolding(target, {
+          tradeId,
+          action: updatedData.investmentAction || 'additional',
+          qty,
+          price: unitPrice,
+          totalAmt: amt,
+          fees: updatedData.investmentFees || 0,
+          date: updatedData.date || existing.date,
+          notes: updatedData.description || existing.description,
+          sourceTransactionId: id,
+          affectBalance: updatedData.balanceImpact !== 'record_only'
+        });
+        invMap.set(nextInvId, res.holding);
+        modifiedInvIds.add(nextInvId);
+        deletedInvIds.delete(nextInvId);
+        nextTxOverrides = {
+          investmentId: nextInvId,
+          linkedInvestmentId: nextInvId,
+          investmentTradeId: res.tradeEntry?.id || tradeId,
+          createNewInvestment: false
+        };
+      } else if (updatedData.createNewInvestment) {
+        const newInvId = `inv-${uuidv4().slice(0, 8)}`;
+        const newInv = {
+          id: newInvId,
+          name: (updatedData.newInvestmentName || updatedData.description || 'New Investment').trim(),
+          symbol: '',
+          exchange: '',
+          category: subCat,
+          subCategory: subCat,
+          platform: updatedData.investmentPlatform || 'Other Platforms',
+          quantity: isFixed ? 1 : qty,
+          avgPurchasePrice: isFixed ? amt : unitPrice,
+          purchasePrice: isFixed ? amt : unitPrice,
+          investedAmount: amt,
+          currentPrice: null,
+          priceSource: 'manual',
+          investmentDate: (updatedData.date || existing.date || new Date().toISOString()).slice(0, 10),
+          realizedPnL: 0,
+          dividendReceived: 0,
+          interestReceived: 0,
+          feesTotal: fromMinor(toMinor(updatedData.investmentFees || 0)),
+          goalId: updatedData.investmentGoalId || '',
+          status: 'active',
+          archived: false,
+          sourceTransactionId: id,
+          notes: updatedData.description || '',
+          trades: [
+            {
+              id: tradeId,
+              action: 'buy',
+              qty: isFixed ? 1 : qty,
+              price: isFixed ? amt : unitPrice,
+              total: amt,
+              fees: fromMinor(toMinor(updatedData.investmentFees || 0)),
+              date: updatedData.date || existing.date || new Date().toISOString(),
+              notes: updatedData.description || '',
+              affectBalance: updatedData.balanceImpact !== 'record_only',
+              sourceTransactionId: id
+            }
+          ],
+          valuationHistory: [],
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        };
+        invMap.set(newInvId, newInv);
+        modifiedInvIds.add(newInvId);
+        nextTxOverrides = {
+          investmentId: newInvId,
+          linkedInvestmentId: newInvId,
+          investmentTradeId: tradeId,
+          createNewInvestment: false
+        };
+      }
+    } else if (!nextShouldHold && nextIsInvestment === false) {
+      nextTxOverrides = {
+        investmentId: '',
+        linkedInvestmentId: '',
+        investmentTradeId: '',
+        createNewInvestment: false
+      };
+    }
+
+    const targetTransaction = normalizeTxPayload({ ...updatedData, ...nextTxOverrides }, existing);
 
     if (user) {
       try {
-        await storageService.saveFirestoreTransaction(user.uid, targetTransaction);
+        const ops = [{ type: 'set', colName: 'transactions', id, data: targetTransaction }];
+        modifiedInvIds.forEach((invId) => {
+          if (invMap.has(invId)) {
+            ops.push({ type: 'set', colName: 'investments', id: invId, data: invMap.get(invId) });
+          }
+        });
+        deletedInvIds.forEach((invId) => {
+          ops.push({ type: 'delete', colName: 'investments', id: invId });
+        });
+        if (ops.length > 1) {
+          await storageService.commitFirestoreBatch(user.uid, ops);
+        } else {
+          await storageService.saveFirestoreTransaction(user.uid, targetTransaction);
+        }
       } catch (err) {
         throw new Error(formatFirestoreError(err, 'transactions'));
       }
@@ -276,8 +814,16 @@ export const FinanceProvider = ({ children }) => {
       return sorted;
     });
 
+    if (modifiedInvIds.size > 0 || deletedInvIds.size > 0) {
+      setInvestments(() => {
+        const nextList = Array.from(invMap.values());
+        if (!user) storageService.saveLocalCollection('investments', nextList);
+        return nextList;
+      });
+    }
+
     return targetTransaction;
-  }, [user, transactions]);
+  }, [user, transactions, investments]);
 
   const deleteTransaction = useCallback(async (id) => {
     const deletedTx = transactions.find((t) => t.id === id);
@@ -301,12 +847,29 @@ export const FinanceProvider = ({ children }) => {
       }
     }
 
+    // Reverse linked investment trade / delete auto-created holding if exclusive
+    let invToSave = null;
+    let invIdToDelete = null;
+    const linkedInvId = deletedTx.linkedInvestmentId || deletedTx.investmentId;
+    if (linkedInvId && deletedTx.affectHolding !== false) {
+      const holding = investments.find((h) => h.id === linkedInvId);
+      if (holding) {
+        if (holding.sourceTransactionId === id && (holding.trades || []).length <= 1) {
+          invIdToDelete = holding.id;
+        } else {
+          const { holding: nextHolding, removed } = reverseTradeFromHolding(holding, deletedTx.investmentTradeId, id);
+          if (removed) invToSave = nextHolding;
+        }
+      }
+    }
+
     if (user) {
       try {
-        await storageService.deleteFirestoreTransaction(user.uid, id);
-        if (reversedTx) {
-          await storageService.saveFirestoreTransaction(user.uid, reversedTx);
-        }
+        const ops = [{ type: 'delete', colName: 'transactions', id }];
+        if (reversedTx) ops.push({ type: 'set', colName: 'transactions', id: reversedTx.id, data: reversedTx });
+        if (invToSave) ops.push({ type: 'set', colName: 'investments', id: invToSave.id, data: invToSave });
+        if (invIdToDelete) ops.push({ type: 'delete', colName: 'investments', id: invIdToDelete });
+        await storageService.commitFirestoreBatch(user.uid, ops);
       } catch (err) {
         throw new Error(formatFirestoreError(err, 'transactions'));
       }
@@ -320,7 +883,16 @@ export const FinanceProvider = ({ children }) => {
       if (!user) storageService.saveLocalTransactions(updated);
       return updated;
     });
-  }, [user, transactions]);
+
+    if (invToSave || invIdToDelete) {
+      setInvestments((prev) => {
+        let updated = invIdToDelete ? prev.filter((h) => h.id !== invIdToDelete) : prev;
+        if (invToSave) updated = updated.map((h) => (h.id === invToSave.id ? invToSave : h));
+        if (!user) storageService.saveLocalCollection('investments', updated);
+        return updated;
+      });
+    }
+  }, [user, transactions, investments]);
 
   const settleDebtTransaction = useCallback(async (debt) => {
     let originalTxToSave = null;
@@ -358,9 +930,11 @@ export const FinanceProvider = ({ children }) => {
 
     if (user) {
       try {
-        const toSave = [settlementTx];
-        if (originalTxToSave) toSave.push(originalTxToSave);
-        await storageService.bulkSaveFirestoreTransactions(user.uid, toSave);
+        const ops = [{ type: 'set', colName: 'transactions', id: settlementTx.id, data: settlementTx }];
+        if (originalTxToSave) {
+          ops.push({ type: 'set', colName: 'transactions', id: originalTxToSave.id, data: originalTxToSave });
+        }
+        await storageService.commitFirestoreBatch(user.uid, ops);
       } catch (err) {
         throw new Error(formatFirestoreError(err, 'transactions'));
       }
@@ -514,120 +1088,182 @@ export const FinanceProvider = ({ children }) => {
     }
   }, [saveItem, addTransaction, recordCreditCardPayment]);
 
-  // --------- INVESTMENT BUY / SELL WITH LEDGER SYNC ---------
-  const recordInvestmentTrade = useCallback(async ({ investment, action, quantity, pricePerUnit, accountId, date, notes }) => {
-    const qty = Number(quantity);
-    const price = fromMinor(toMinor(pricePerUnit));
-    if (!Number.isFinite(qty) || qty <= 0 || price <= 0) {
-      throw new Error('Quantity and price must be positive values.');
-    }
-
-    const totalAmt = fromMinor(Math.round(toMinor(price) * qty));
-    const isFixed = investment.category === 'fd' || investment.category === 'other';
+  // --------- INVESTMENT TRANSACTIONS (ALL 9 TYPES, ATOMIC LEDGER SYNC) ---------
+  const recordInvestmentTrade = useCallback(async ({
+    investment,
+    action = 'buy',
+    quantity = 1,
+    pricePerUnit = 0,
+    amount = null,
+    fees = 0,
+    accountId = '',
+    date,
+    notes = '',
+    affectBalance = true
+  }) => {
+    const isFixed = isFixedUnitInvestment(investment.category);
     const tradeDate = date ? new Date(date).toISOString() : new Date().toISOString();
+    const tradeId = `tr-${uuidv4().slice(0, 8)}`;
 
-    if (action === 'buy') {
-      const prevQty = Number(investment.quantity) || 0;
-      const prevAvg = Number(investment.avgPurchasePrice ?? investment.purchasePrice ?? 0);
-      const newQty = isFixed ? 1 : Number((prevQty + qty).toFixed(4));
-      const newCostTotal = safeAdd(
-        isFixed ? (investment.investedAmount || 0) : fromMinor(Math.round(toMinor(prevAvg) * prevQty)),
-        totalAmt
-      );
-      const newAvg = isFixed ? newCostTotal : fromMinor(Math.round(toMinor(newCostTotal) / newQty));
+    let qty = Number(quantity) || 0;
+    let price = fromMinor(toMinor(pricePerUnit));
+    let totalAmt = amount !== null && amount !== undefined && amount !== ''
+      ? fromMinor(toMinor(amount))
+      : fromMinor(Math.round(toMinor(price) * (isFixed ? 1 : qty)));
 
-      const updatedInv = {
-        ...investment,
-        quantity: newQty,
-        avgPurchasePrice: newAvg,
-        purchasePrice: newAvg,
-        investedAmount: newCostTotal,
-        trades: [
-          ...(investment.trades || []),
-          { id: uuidv4().slice(0, 8), action: 'buy', qty, price, total: totalAmt, date: tradeDate, notes: notes || '' }
-        ]
-      };
+    if (action === 'valuation_adjustment') {
+      if (price <= 0 && totalAmt <= 0) throw new Error('Enter a valid market price or valuation.');
+      const val = price > 0 ? price : totalAmt;
+      const { holding: updatedInv } = applyTradeToHolding(investment, {
+        tradeId,
+        action: 'valuation_adjustment',
+        qty: isFixed ? 1 : (Number(investment.quantity) || 1),
+        price: val,
+        totalAmt: val,
+        date: tradeDate,
+        notes,
+        affectBalance: false
+      });
       await saveItem('investments', updatedInv);
-
-      if (accountId) {
-        await addTransaction({
-          amount: totalAmt,
-          type: 'Debit',
-          txKind: 'investment_buy',
-          paymentInstrument: accountId === DEFAULT_CASH_ACCOUNT_ID ? 'cash' : 'bank',
-          fromAccountId: accountId,
-          investmentId: updatedInv.id,
-          category: 'Investment',
-          subCategory: investment.category,
-          date: tradeDate,
-          paymentMode: 'Net Banking',
-          transactionNature: 'Online',
-          description: `Buy ${investment.symbol || investment.name} (${qty} @ ${price})`,
-          forWhom: 'Self',
-          split: { enabled: false, isFullDebt: false, totalPeople: 2, paidBy: 'You', owes: [] }
-        });
-      }
       return updatedInv;
     }
 
-    // Sell
-    const prevQty = Number(investment.quantity) || 0;
-    const prevAvg = Number(investment.avgPurchasePrice ?? investment.purchasePrice ?? 0);
-    if (!isFixed && qty > prevQty) {
-      throw new Error(`Cannot sell ${qty} units — you hold ${prevQty}.`);
+    if (['dividend', 'interest', 'fee'].includes(action)) {
+      if (totalAmt <= 0) throw new Error('Amount must be greater than zero.');
+      qty = 1;
+      price = totalAmt;
+    } else if (action === 'full_withdrawal') {
+      qty = isFixed ? 1 : (Number(investment.quantity) || 0);
+      if (totalAmt <= 0 && price > 0) totalAmt = fromMinor(Math.round(toMinor(price) * (isFixed ? 1 : qty)));
+      if (totalAmt <= 0) throw new Error('Enter a valid withdrawal amount.');
+      if (!isFixed && qty > 0) price = fromMinor(Math.round(toMinor(totalAmt) / qty));
+    } else {
+      if (!isFixed && qty <= 0) throw new Error('Quantity must be greater than zero.');
+      if (totalAmt <= 0) throw new Error('Amount / price must be greater than zero.');
+      if (!isFixed && action === 'sell' && qty > (Number(investment.quantity) || 0)) {
+        throw new Error(`Cannot sell ${qty} units — you hold ${investment.quantity}.`);
+      }
+      if (!isFixed && action === 'partial_withdrawal' && qty > (Number(investment.quantity) || 0)) {
+        throw new Error(`Cannot withdraw ${qty} units — you hold ${investment.quantity}.`);
+      }
     }
 
-    const costOfSold = isFixed
-      ? Math.min(toMinor(investment.investedAmount || 0), toMinor(totalAmt))
-      : Math.round(toMinor(prevAvg) * qty);
-    const tradeRealizedMinor = toMinor(totalAmt) - costOfSold;
-    const newRealizedPnL = fromMinor(toMinor(investment.realizedPnL || 0) + tradeRealizedMinor);
-    const remainingQty = isFixed ? 0 : Math.max(0, Number((prevQty - qty).toFixed(4)));
-    const remainingInvested = isFixed
-      ? Math.max(0, fromMinor(toMinor(investment.investedAmount || 0) - costOfSold))
-      : fromMinor(Math.round(toMinor(prevAvg) * remainingQty));
+    const shouldCreateTx = Boolean(accountId) || ['buy', 'additional', 'sell', 'partial_withdrawal', 'full_withdrawal', 'dividend', 'interest', 'fee'].includes(action);
+    const txId = shouldCreateTx ? `invtx-${uuidv4().slice(0, 8)}` : null;
 
-    const updatedInv = {
-      ...investment,
-      quantity: remainingQty,
-      investedAmount: remainingInvested,
-      realizedPnL: newRealizedPnL,
-      trades: [
-        ...(investment.trades || []),
-        {
-          id: uuidv4().slice(0, 8),
-          action: 'sell',
-          qty,
-          price,
-          total: totalAmt,
-          realizedPnL: fromMinor(tradeRealizedMinor),
-          date: tradeDate,
-          notes: notes || ''
-        }
-      ]
-    };
-    await saveItem('investments', updatedInv);
+    const { holding: updatedInv, tradeEntry } = applyTradeToHolding(investment, {
+      tradeId,
+      action,
+      qty,
+      price,
+      totalAmt,
+      fees,
+      date: tradeDate,
+      notes,
+      sourceTransactionId: txId,
+      affectBalance: Boolean(accountId) && affectBalance
+    });
 
-    if (accountId) {
-      await addTransaction({
+    let ledgerTx = null;
+    if (shouldCreateTx && (accountId || !affectBalance)) {
+      const isOutflow = action === 'buy' || action === 'additional' || action === 'fee';
+      const txKindMap = {
+        buy: 'investment_buy',
+        additional: 'investment_buy',
+        sell: 'investment_sell',
+        partial_withdrawal: 'investment_withdrawal',
+        full_withdrawal: 'investment_withdrawal',
+        dividend: 'investment_dividend',
+        interest: 'investment_interest',
+        fee: 'investment_fee'
+      };
+      const labelMap = {
+        buy: `Buy ${investment.symbol || investment.name}`,
+        additional: `Additional investment: ${investment.symbol || investment.name}`,
+        sell: `Sell ${investment.symbol || investment.name}`,
+        partial_withdrawal: `Partial withdrawal: ${investment.name}`,
+        full_withdrawal: `Full withdrawal: ${investment.name}`,
+        dividend: `Dividend from ${investment.name}`,
+        interest: `Interest from ${investment.name}`,
+        fee: `Fees & charges: ${investment.name}`
+      };
+
+      const effAffectBalance = Boolean(accountId) && affectBalance;
+      ledgerTx = {
+        id: txId,
+        transactionNumber: `IV-${Date.now().toString().slice(-5)}`,
         amount: totalAmt,
-        type: 'Credit',
-        txKind: 'investment_sell',
+        type: isOutflow ? 'Debit' : 'Credit',
+        txKind: txKindMap[action] || 'investment_buy',
         paymentInstrument: accountId === DEFAULT_CASH_ACCOUNT_ID ? 'cash' : 'bank',
-        toAccountId: accountId,
+        accountId: accountId || '',
+        fromAccountId: isOutflow && accountId ? accountId : '',
+        toAccountId: !isOutflow && accountId ? accountId : '',
         investmentId: updatedInv.id,
+        linkedInvestmentId: updatedInv.id,
+        investmentTradeId: tradeEntry?.id || tradeId,
+        investmentAction: action,
+        investmentSubCategory: investment.category,
+        investmentPlatform: investment.platform || '',
+        investmentQty: qty,
+        investmentPrice: price,
+        investmentFees: fromMinor(toMinor(fees)),
+        affectHolding: true,
+        affectBalance: effAffectBalance,
+        balanceImpact: effAffectBalance ? 'affect_balance' : 'record_only',
+        isHistorical: !effAffectBalance,
         category: 'Investment',
-        subCategory: 'Redemption',
+        subCategory: investment.category,
         date: tradeDate,
-        paymentMode: 'Net Banking',
-        transactionNature: 'Online',
-        description: `Sell ${investment.symbol || investment.name} (${qty} @ ${price})`,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        paymentMode: accountId === DEFAULT_CASH_ACCOUNT_ID ? 'Cash' : 'Net Banking',
+        transactionNature: accountId === DEFAULT_CASH_ACCOUNT_ID ? 'Offline' : 'Online',
+        description: notes?.trim() || labelMap[action] || investment.name,
         forWhom: 'Self',
+        mixedSplit: null,
         split: { enabled: false, isFullDebt: false, totalPeople: 2, paidBy: 'You', owes: [] }
+      };
+    }
+
+    if (user) {
+      try {
+        const ops = [{ type: 'set', colName: 'investments', id: updatedInv.id, data: updatedInv }];
+        if (ledgerTx) ops.push({ type: 'set', colName: 'transactions', id: ledgerTx.id, data: ledgerTx });
+        await storageService.commitFirestoreBatch(user.uid, ops);
+      } catch (err) {
+        throw new Error(formatFirestoreError(err, 'investments'));
+      }
+    }
+
+    setInvestments((prev) => {
+      const updated = prev.map((h) => (h.id === updatedInv.id ? updatedInv : h));
+      if (!user) storageService.saveLocalCollection('investments', updated);
+      return updated;
+    });
+
+    if (ledgerTx) {
+      setTransactions((prev) => {
+        const sorted = sortByRecent([ledgerTx, ...prev.filter((t) => t.id !== ledgerTx.id)]);
+        if (!user) storageService.saveLocalTransactions(sorted);
+        return sorted;
       });
     }
+
     return updatedInv;
-  }, [saveItem, addTransaction]);
+  }, [user, saveItem]);
+
+  const updateInvestmentValuation = useCallback(async (investment, newPrice, date, notes = '') => {
+    return recordInvestmentTrade({
+      investment,
+      action: 'valuation_adjustment',
+      pricePerUnit: newPrice,
+      amount: newPrice,
+      date: date || new Date().toISOString().slice(0, 10),
+      notes: notes || 'Manual valuation update',
+      affectBalance: false
+    });
+  }, [recordInvestmentTrade]);
 
   // --------- SETTINGS ---------
   const updateSettings = useCallback((newSettings) => {
@@ -703,6 +1339,12 @@ export const FinanceProvider = ({ children }) => {
         investments.length > 0
           ? storageService.bulkDeleteFirestoreDocs(user.uid, 'investments', investments.map((x) => x.id))
           : Promise.resolve(),
+        investmentGoals.length > 0
+          ? storageService.bulkDeleteFirestoreDocs(user.uid, 'investmentGoals', investmentGoals.map((x) => x.id))
+          : Promise.resolve(),
+        investmentPlatforms.length > 0
+          ? storageService.bulkDeleteFirestoreDocs(user.uid, 'investmentPlatforms', investmentPlatforms.map((x) => x.id))
+          : Promise.resolve(),
         statements.length > 0
           ? storageService.bulkDeleteFirestoreDocs(user.uid, 'statements', statements.map((x) => x.id))
           : Promise.resolve()
@@ -717,9 +1359,11 @@ export const FinanceProvider = ({ children }) => {
     setReminders([]);
     setGiftCards([]);
     setInvestments([]);
+    setInvestmentGoals([]);
+    setInvestmentPlatforms([]);
     setStatements([]);
     updateSettings({ starterPortfolioActive: false });
-  }, [user, transactions, accounts, paymentApps, creditCards, bills, reminders, giftCards, investments, statements, updateSettings]);
+  }, [user, transactions, accounts, paymentApps, creditCards, bills, reminders, giftCards, investments, investmentGoals, investmentPlatforms, statements, updateSettings]);
 
   const dismissStarterBanner = useCallback(() => {
     updateSettings({ starterPortfolioActive: false });
@@ -756,6 +1400,13 @@ export const FinanceProvider = ({ children }) => {
   }, [user, getSetter, updateSettings]);
 
   // --------- DERIVED FINANCIAL SUMMARIES (ALL INTEGER-MINOR-UNIT SAFE) ---------
+  const mergedPlatforms = useMemo(() => {
+    const map = new Map();
+    DEFAULT_INVESTMENT_PLATFORMS.forEach((p) => map.set(p.id, p));
+    investmentPlatforms.forEach((p) => map.set(p.id, { ...map.get(p.id), ...p }));
+    return Array.from(map.values());
+  }, [investmentPlatforms]);
+
   const cashFlowSummary = useMemo(() => computeCashFlowSummary(transactions), [transactions]);
   const accountSummary = useMemo(() => computeAccountBalances(accounts, transactions), [accounts, transactions]);
   const creditCardSummary = useMemo(() => computeCreditCardBalances(creditCards, transactions), [creditCards, transactions]);
@@ -820,6 +1471,11 @@ export const FinanceProvider = ({ children }) => {
     return computeCashFlowSummary(thisMonthTx).expense;
   }, [transactions]);
 
+  const getHistoricalSummary = useCallback(() => {
+    const histTx = transactions.filter((tx) => isRecordOnlyTransaction(tx));
+    return computeCashFlowSummary(histTx);
+  }, [transactions]);
+
   const value = useMemo(() => ({
     // Raw collections
     transactions,
@@ -831,6 +1487,8 @@ export const FinanceProvider = ({ children }) => {
     reminders,
     giftCards,
     investments,
+    investmentGoals,
+    investmentPlatforms: mergedPlatforms,
     statements,
     loading: loading || authLoading,
     syncError,
@@ -870,7 +1528,12 @@ export const FinanceProvider = ({ children }) => {
     deleteGiftCard: (id) => deleteItem('giftCards', id),
     saveInvestment: (item) => saveItem('investments', item),
     deleteInvestment: (id) => deleteItem('investments', id),
+    saveInvestmentGoal: (item) => saveItem('investmentGoals', item),
+    deleteInvestmentGoal: (id) => deleteItem('investmentGoals', id),
+    saveInvestmentPlatform: (item) => saveItem('investmentPlatforms', item),
+    deleteInvestmentPlatform: (id) => deleteItem('investmentPlatforms', id),
     recordInvestmentTrade,
+    updateInvestmentValuation,
     saveStatement: (item) => saveItem('statements', item),
     deleteStatement: (id) => deleteItem('statements', id),
 
@@ -884,15 +1547,16 @@ export const FinanceProvider = ({ children }) => {
     // Legacy helpers
     getIncomeExpense,
     getBalance,
-    getMonthlyDebits
+    getMonthlyDebits,
+    getHistoricalSummary
   }), [
-    transactions, settings, accounts, paymentApps, creditCards, bills, reminders, giftCards, investments, statements,
+    transactions, settings, accounts, paymentApps, creditCards, bills, reminders, giftCards, investments, investmentGoals, mergedPlatforms, statements,
     loading, authLoading, syncError,
     cashFlowSummary, accountSummary, creditCardSummary, bnplSummary, giftCardSummary, portfolioSummary, receivablesSummary, netWorthSummary, reminderStats,
     addTransaction, updateTransaction, deleteTransaction, settleDebtTransaction, recordTransfer, recordCreditCardPayment,
-    saveItem, deleteItem, markReminderPaid, recordInvestmentTrade,
+    saveItem, deleteItem, markReminderPaid, recordInvestmentTrade, updateInvestmentValuation,
     updateSettings, loadDemoData, clearAllData, dismissStarterBanner, importData,
-    getIncomeExpense, getBalance, getMonthlyDebits
+    getIncomeExpense, getBalance, getMonthlyDebits, getHistoricalSummary
   ]);
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;

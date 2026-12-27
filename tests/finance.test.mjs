@@ -32,7 +32,12 @@ import {
   getNextDueDate,
   parseLocalDate,
   toLocalDateString,
-  getTransactionSourceLabel
+  getTransactionSourceLabel,
+  getMixedAllocation,
+  isRecordOnlyTransaction,
+  calculateMaturityEstimate,
+  computeNextSipDate,
+  INVESTMENT_EXPENSE_SUBCATEGORIES
 } from '../src/utils/financeEngine.js';
 
 import {
@@ -42,6 +47,7 @@ import {
   groupByNature,
   groupByAccount,
   groupByPaymentApp,
+  groupInvestmentFlowsByMonth,
   getAnalyticsSummary,
   sortByRecent
 } from '../src/utils/helpers.js';
@@ -255,6 +261,229 @@ describe('exportUtils.js — XSS & CSV formula injection protection', () => {
     assert.equal(csvCell('+cmd|calc'), `"'+cmd|calc"`);
     assert.equal(csvCell('@evil'), `"'@evil"`);
     assert.equal(csvCell('Normal "Note"'), `"Normal ""Note"""`);
+  });
+});
+
+describe('Mixed Payments, Historical Record-Only Mode & Investment Upgrade', () => {
+  const accounts = [
+    { id: 'hdfc', name: 'HDFC Bank', accountType: 'savings', openingBalance: 20000, active: true },
+    { id: 'sbi', name: 'SBI Bank', accountType: 'savings', openingBalance: 10000, active: true },
+    { id: DEFAULT_CASH_ACCOUNT_ID, name: 'Cash Wallet', accountType: 'cash', openingBalance: 2000, active: true }
+  ];
+  const apps = [{ id: 'gpay', appName: 'Google Pay', linkedAccountId: 'hdfc' }];
+
+  test('splits Mixed Cash + UPI payments exactly across both accounts and analytics', () => {
+    const mixedTx = {
+      id: 'mx1',
+      type: 'Debit',
+      txKind: 'expense',
+      category: 'Food',
+      amount: 1000,
+      paymentMode: 'Mixed',
+      transactionNature: 'Mixed',
+      accountId: 'hdfc',
+      mixedSplit: {
+        online: 700,
+        offline: 300,
+        cashAmount: 300,
+        digitalAmount: 700,
+        cashAccountId: DEFAULT_CASH_ACCOUNT_ID,
+        digitalAccountId: 'hdfc',
+        digitalPaymentAppId: 'gpay',
+        digitalAppUsed: 'Google Pay',
+        digitalPaymentMode: 'UPI'
+      },
+      date: '2026-12-20'
+    };
+
+    const alloc = getMixedAllocation(mixedTx);
+    assert.equal(alloc.cashAmount, 300);
+    assert.equal(alloc.digitalAmount, 700);
+
+    const bal = computeAccountBalances(accounts, [mixedTx]);
+    assert.equal(bal.accounts.find((a) => a.id === DEFAULT_CASH_ACCOUNT_ID).currentBalance, 1700);
+    assert.equal(bal.accounts.find((a) => a.id === 'hdfc').currentBalance, 19300);
+    assert.equal(bal.totalCashBalance + bal.totalBankBalance, 31000);
+
+    const nature = groupByNature([mixedTx]);
+    assert.equal(nature.find((x) => x.name === 'Online').value, 700);
+    assert.equal(nature.find((x) => x.name === 'Offline').value, 300);
+
+    const byAcc = groupByAccount([mixedTx], { accounts });
+    assert.equal(byAcc.find((x) => x.name === 'HDFC Bank').value, 700);
+    assert.equal(byAcc.find((x) => x.name === 'Cash Wallet').value, 300);
+
+    const byMode = groupByPaymentMode([mixedTx]);
+    assert.equal(byMode.find((x) => x.name === 'UPI').value, 700);
+    assert.equal(byMode.find((x) => x.name === 'Cash').value, 300);
+
+    const byApp = groupByPaymentApp([mixedTx], apps);
+    assert.equal(byApp.find((x) => x.name === 'Google Pay').value, 700);
+  });
+
+  test('handles decimal Mixed payment allocations without drift (550.75 = 200.25 + 350.50)', () => {
+    const decimalMixed = {
+      id: 'mx2',
+      type: 'Debit',
+      txKind: 'expense',
+      category: 'Shopping',
+      amount: 550.75,
+      transactionNature: 'Mixed',
+      mixedSplit: {
+        cashAmount: 200.25,
+        digitalAmount: 350.50,
+        cashAccountId: DEFAULT_CASH_ACCOUNT_ID,
+        digitalAccountId: 'hdfc',
+        digitalPaymentMode: 'UPI'
+      },
+      date: '2026-12-21'
+    };
+
+    const bal = computeAccountBalances(accounts, [decimalMixed]);
+    assert.equal(bal.accounts.find((a) => a.id === DEFAULT_CASH_ACCOUNT_ID).currentBalance, 1799.75);
+    assert.equal(bal.accounts.find((a) => a.id === 'hdfc').currentBalance, 19649.5);
+  });
+
+  test('Record Only (Historical) mode preserves analytics without affecting balances', () => {
+    const histExpense = {
+      id: 'h1',
+      type: 'Debit',
+      txKind: 'expense',
+      category: 'Food',
+      amount: 500,
+      accountId: 'hdfc',
+      balanceImpact: 'record_only',
+      isHistorical: true,
+      affectBalance: false,
+      date: '2026-12-10'
+    };
+    const histIncome = {
+      id: 'h2',
+      type: 'Credit',
+      txKind: 'income',
+      category: 'Salary',
+      amount: 15000,
+      accountId: 'hdfc',
+      balanceImpact: 'record_only',
+      isHistorical: true,
+      affectBalance: false,
+      date: '2026-12-01'
+    };
+
+    assert.equal(isRecordOnlyTransaction(histExpense), true);
+    const bal = computeAccountBalances(accounts, [histExpense, histIncome]);
+    // Bank balance remains ₹20,000 untouched
+    assert.equal(bal.accounts.find((a) => a.id === 'hdfc').currentBalance, 20000);
+
+    // Included in historical spending & cash flow analytics
+    const cf = computeCashFlowSummary([histExpense, histIncome]);
+    assert.equal(cf.expense, 500);
+    assert.equal(cf.income, 15000);
+    assert.equal(cf.historicalCount, 2);
+    assert.equal(cf.historicalExpense, 500);
+
+    // Switching mode to affect_balance applies impact exactly once
+    const liveExpense = { ...histExpense, balanceImpact: 'affect_balance', isHistorical: false, affectBalance: true };
+    const balLive = computeAccountBalances(accounts, [liveExpense]);
+    assert.equal(balLive.accounts.find((a) => a.id === 'hdfc').currentBalance, 19500);
+
+    // Net worth trend excludes record-only entries from reconstructed cash flow deltas
+    const trend = computeNetWorthTrend(32000, [histExpense, histIncome], 3);
+    assert.equal(trend[trend.length - 1].netWorth, 32000);
+    assert.equal(trend[trend.length - 2].netWorth, 32000);
+  });
+
+  test('Investment category is separated from consumption and preserves net worth', () => {
+    assert.equal(INVESTMENT_EXPENSE_SUBCATEGORIES.length, 14);
+    const invBuy = {
+      id: 'iv1',
+      type: 'Debit',
+      category: 'Investment',
+      subCategory: 'mutual_fund',
+      txKind: 'investment_buy',
+      fromAccountId: 'hdfc',
+      amount: 5000,
+      date: '2026-12-15'
+    };
+    const divTx = {
+      id: 'iv2',
+      type: 'Credit',
+      category: 'Investment',
+      txKind: 'investment_dividend',
+      toAccountId: 'hdfc',
+      amount: 350.5,
+      date: '2026-12-20'
+    };
+
+    const cf = computeCashFlowSummary([invBuy, divTx]);
+    assert.equal(cf.expense, 0); // investment buy NOT counted as consumption expense
+    assert.equal(cf.invested, 5000);
+    assert.equal(cf.dividends, 350.5);
+    assert.equal(cf.income, 350.5);
+
+    const bal = computeAccountBalances(accounts, [invBuy, divTx]);
+    assert.equal(bal.accounts.find((a) => a.id === 'hdfc').currentBalance, 15350.5);
+
+    // Net worth stays unchanged when ₹5,000 moves from bank to investment holding
+    const nwBefore = computeNetWorth({ totalBankBalance: 20000, totalInvestmentValue: 0 }).netWorth;
+    const nwAfter = computeNetWorth({ totalBankBalance: 15000, totalInvestmentValue: 5000 }).netWorth;
+    assert.equal(nwBefore, nwAfter);
+
+    const flows = groupInvestmentFlowsByMonth([invBuy, divTx]);
+    assert.equal(flows.length, 1);
+    assert.equal(flows[0].Invested, 5000);
+    assert.equal(flows[0].Returns, 350.5);
+  });
+
+  test('computes FD maturity, SIP next date, archived exclusion, and genuine valuation history', () => {
+    const fdMat = calculateMaturityEstimate({
+      category: 'fd',
+      principal: 100000,
+      annualRate: 7,
+      startDate: '2026-01-01',
+      maturityDate: '2027-01-01',
+      compoundingFrequency: 'quarterly'
+    });
+    assert.ok(fdMat > 107000 && fdMat < 107300);
+
+    const nextSip = computeNextSipDate(15, 'monthly', new Date(2026, 11, 20));
+    assert.equal(nextSip, '2027-01-15');
+
+    const port = computePortfolioMetrics([
+      {
+        id: 'h1',
+        name: 'TCS',
+        category: 'stock',
+        platform: 'Zerodha',
+        quantity: 2,
+        avgPurchasePrice: 3500,
+        currentPrice: 4000,
+        dividendReceived: 150,
+        valuationHistory: [
+          { date: '2026-11-01', price: 3600, qty: 2, value: 7200, investedAmount: 7000 },
+          { date: '2026-12-01', price: 4000, qty: 2, value: 8000, investedAmount: 7000 }
+        ]
+      },
+      {
+        id: 'h2',
+        name: 'Old Closed Fund',
+        category: 'mutual_fund',
+        platform: 'Groww',
+        quantity: 10,
+        avgPurchasePrice: 100,
+        currentPrice: 120,
+        archived: true
+      }
+    ]);
+
+    assert.equal(port.activeCount, 1);
+    assert.equal(port.archivedCount, 1);
+    assert.equal(port.totalInvested, 7000);
+    assert.equal(port.totalCurrentValue, 8000);
+    assert.equal(port.totalUnrealizedPnL, 1000);
+    assert.equal(port.totalDividendIncome, 150);
+    assert.equal(port.performanceHistory.length, 2);
+    assert.equal(port.platformAllocation[0].platform, 'Zerodha');
   });
 });
 

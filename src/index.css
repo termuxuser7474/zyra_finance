@@ -23,8 +23,8 @@
   --info-subtle: rgba(59, 130, 246, 0.12);
   
   --bg-main: #F8FAFC;
-  --bg-card: rgba(255, 255, 255, 0.85);
-  --bg-glass: rgba(255, 255, 255, 0.55);
+  --bg-card: rgba(255, 255, 255, 0.95);
+  --bg-glass: rgba(255, 255, 255, 0.72);
   --bg-modal: #FFFFFF;
   --bg-modal-header: #F8FAFC;
   --bg-hover: rgba(0, 0, 0, 0.04);
@@ -38,8 +38,8 @@
   --text-secondary: #64748B;
   --text-tertiary: #94A3B8;
   
-  /* Glassmorphism settings */
-  --glass-blur: 16px;
+  /* Glassmorphism settings (tuned for 60fps scrolling on desktop & mobile) */
+  --glass-blur: 6px;
   
   /* Spacing */
   --spacing-xs: 0.25rem;
@@ -77,8 +77,8 @@
   --info-subtle: rgba(96, 165, 250, 0.15);
   
   --bg-main: #0B0F19;
-  --bg-card: rgba(17, 24, 39, 0.78);
-  --bg-glass: rgba(17, 24, 39, 0.6);
+  --bg-card: rgba(17, 24, 39, 0.92);
+  --bg-glass: rgba(17, 24, 39, 0.75);
   --bg-modal: #111827;
   --bg-modal-header: #172033;
   --bg-hover: rgba(255, 255, 255, 0.05);
@@ -117,7 +117,6 @@ body {
     radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.04) 0px, transparent 50%),
     radial-gradient(at 100% 0%, rgba(16, 185, 129, 0.03) 0px, transparent 50%),
     radial-gradient(at 50% 100%, rgba(59, 130, 246, 0.03) 0px, transparent 50%);
-  background-attachment: fixed;
   transition: background-color 0.25s ease, color 0.25s ease;
 }
 

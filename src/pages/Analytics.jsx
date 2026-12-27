@@ -12,18 +12,21 @@ const Analytics = () => {
   const [accountFilter, setAccountFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [paymentModeFilter, setPaymentModeFilter] = useState('All');
+  const [recordModeFilter, setRecordModeFilter] = useState('all'); // 'all' | 'live' | 'historical'
 
   const hasActiveFilters =
     timeframe !== 'all' ||
     accountFilter !== 'All' ||
     categoryFilter !== 'All' ||
-    paymentModeFilter !== 'All';
+    paymentModeFilter !== 'All' ||
+    recordModeFilter !== 'all';
 
   const resetFilters = () => {
     setTimeframe('all');
     setAccountFilter('All');
     setCategoryFilter('All');
     setPaymentModeFilter('All');
+    setRecordModeFilter('all');
   };
 
   const filteredTransactions = useMemo(() => {
@@ -39,6 +42,12 @@ const Analytics = () => {
         } else if (d < ninetyDaysAgo) {
           return false;
         }
+      }
+
+      if (recordModeFilter !== 'all') {
+        const info = classifyTransaction(t);
+        if (recordModeFilter === 'historical' && !info.isRecordOnly) return false;
+        if (recordModeFilter === 'live' && info.isRecordOnly) return false;
       }
 
       if (categoryFilter !== 'All' && t.category !== categoryFilter) return false;
@@ -66,7 +75,7 @@ const Analytics = () => {
 
       return true;
     });
-  }, [transactions, accounts, timeframe, accountFilter, categoryFilter, paymentModeFilter]);
+  }, [transactions, accounts, timeframe, accountFilter, categoryFilter, paymentModeFilter, recordModeFilter]);
 
   return (
     <div className="module-page animation-fade-in">
@@ -100,9 +109,15 @@ const Analytics = () => {
         </select>
 
         <select className="module-select" aria-label="Filter by payment method" value={paymentModeFilter} onChange={(e) => setPaymentModeFilter(e.target.value)}>
-          {['All', 'UPI', 'Credit Card', 'Cash', 'Net Banking', 'Debit Card', 'Gift Card', 'BNPL'].map((m) => (
+          {['All', 'UPI', 'Credit Card', 'Cash', 'Net Banking', 'Debit Card', 'Gift Card', 'BNPL', 'Mixed'].map((m) => (
             <option key={m} value={m}>{m === 'All' ? 'All Payment Methods' : m}</option>
           ))}
+        </select>
+
+        <select className="module-select" aria-label="Filter by record mode" value={recordModeFilter} onChange={(e) => setRecordModeFilter(e.target.value)}>
+          <option value="all">All Records (Live + Historical)</option>
+          <option value="live">Affect Balance Only</option>
+          <option value="historical">Historical / Record Only</option>
         </select>
 
         {hasActiveFilters && (

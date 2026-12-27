@@ -1,5 +1,5 @@
 import { formatMoney, toMinor, fromMinor } from './money.js';
-import { classifyTransaction, getTransactionDate } from './financeEngine.js';
+import { classifyTransaction, getTransactionDate, getMixedAllocation, isRecordOnlyTransaction } from './financeEngine.js';
 
 export const formatCurrency = (amount, currencySymbol = '₹', opts = {}) => {
   return formatMoney(amount, currencySymbol, { mode: 'auto', ...opts });
@@ -74,6 +74,7 @@ export const groupByMonth = (transactions) => {
 
 /**
  * Groups true expenses by Payment Mode.
+ * Splits Mixed transactions across Cash and their digital payment mode (e.g., UPI).
  */
 export const groupByPaymentMode = (transactions) => {
   const groupedMinor = {};
@@ -81,6 +82,19 @@ export const groupByPaymentMode = (transactions) => {
   transactions.forEach((tx) => {
     const info = classifyTransaction(tx);
     if (!info.isExpense) return;
+    if (info.isMixed) {
+      const alloc = getMixedAllocation(tx);
+      if (alloc && (alloc.cashMinor > 0 || alloc.digitalMinor > 0)) {
+        if (alloc.cashMinor > 0) {
+          groupedMinor.Cash = (groupedMinor.Cash || 0) + alloc.cashMinor;
+        }
+        if (alloc.digitalMinor > 0) {
+          const dMode = alloc.digitalPaymentMode || 'UPI';
+          groupedMinor[dMode] = (groupedMinor[dMode] || 0) + alloc.digitalMinor;
+        }
+        return;
+      }
+    }
     const mode = info.paymentInstrument === 'gift_card'
       ? 'Gift Card'
       : info.paymentInstrument === 'bnpl'
@@ -96,6 +110,7 @@ export const groupByPaymentMode = (transactions) => {
 
 /**
  * Groups true expenses by Transaction Nature (Online vs Offline).
+ * Handles both legacy { online, offline } and extended { cashAmount, digitalAmount } mixedSplit objects.
  */
 export const groupByNature = (transactions) => {
   let onlineMinor = 0;
@@ -112,8 +127,11 @@ export const groupByNature = (transactions) => {
     } else if (tx.transactionNature === 'Offline') {
       offlineMinor += minor;
     } else if (tx.transactionNature === 'Mixed' && tx.mixedSplit) {
-      onlineMinor += toMinor(tx.mixedSplit.online);
-      offlineMinor += toMinor(tx.mixedSplit.offline);
+      const alloc = getMixedAllocation(tx);
+      if (alloc) {
+        onlineMinor += alloc.digitalMinor;
+        offlineMinor += alloc.cashMinor;
+      }
     } else if (info.paymentInstrument === 'cash' || tx.paymentMode === 'Cash') {
       offlineMinor += minor;
     } else if (
@@ -135,6 +153,7 @@ export const groupByNature = (transactions) => {
 
 /**
  * Groups true expenses by Bank / Cash / Card / Gift Card source.
+ * Splits Mixed transactions between the Cash wallet and selected digital bank account.
  */
 export const groupByAccount = (transactions, { accounts = [], creditCards = [], giftCards = [] } = {}) => {
   const groupedMinor = {};
@@ -142,6 +161,23 @@ export const groupByAccount = (transactions, { accounts = [], creditCards = [], 
   transactions.forEach((tx) => {
     const info = classifyTransaction(tx);
     if (!info.isExpense) return;
+
+    if (info.isMixed) {
+      const alloc = getMixedAllocation(tx);
+      if (alloc && (alloc.cashMinor > 0 || alloc.digitalMinor > 0)) {
+        if (alloc.cashMinor > 0) {
+          const cAcc = accounts.find((a) => a.id === alloc.cashAccountId);
+          const cLabel = cAcc ? cAcc.name : 'Cash Wallet';
+          groupedMinor[cLabel] = (groupedMinor[cLabel] || 0) + alloc.cashMinor;
+        }
+        if (alloc.digitalMinor > 0) {
+          const dAcc = accounts.find((a) => a.id === alloc.digitalAccountId);
+          const dLabel = dAcc ? dAcc.name : (alloc.digitalAccountId ? 'Other Account' : 'Unassigned');
+          groupedMinor[dLabel] = (groupedMinor[dLabel] || 0) + alloc.digitalMinor;
+        }
+        return;
+      }
+    }
 
     let label = 'Unassigned';
     if (info.paymentInstrument === 'gift_card' && tx.giftCardId) {
@@ -169,6 +205,7 @@ export const groupByAccount = (transactions, { accounts = [], creditCards = [], 
 
 /**
  * Groups true UPI/app expenses by Payment App.
+ * Allocates only the digital portion of Mixed transactions to the selected payment app.
  */
 export const groupByPaymentApp = (transactions, paymentApps = []) => {
   const groupedMinor = {};
@@ -176,6 +213,24 @@ export const groupByPaymentApp = (transactions, paymentApps = []) => {
   transactions.forEach((tx) => {
     const info = classifyTransaction(tx);
     if (!info.isExpense) return;
+
+    if (info.isMixed) {
+      const alloc = getMixedAllocation(tx);
+      if (alloc && alloc.digitalMinor > 0) {
+        let appLabel = null;
+        if (alloc.digitalPaymentAppId) {
+          const app = paymentApps.find((p) => p.id === alloc.digitalPaymentAppId);
+          appLabel = app?.appName || null;
+        }
+        if (!appLabel && alloc.digitalAppUsed && alloc.digitalAppUsed !== 'None') {
+          appLabel = alloc.digitalAppUsed;
+        }
+        if (appLabel) {
+          groupedMinor[appLabel] = (groupedMinor[appLabel] || 0) + alloc.digitalMinor;
+        }
+      }
+      return;
+    }
 
     let label = null;
     if (tx.paymentAppId) {
@@ -196,21 +251,86 @@ export const groupByPaymentApp = (transactions, paymentApps = []) => {
 };
 
 /**
+ * Groups investment outflows vs redemptions by month separately from consumption expenses.
+ */
+export const groupInvestmentFlowsByMonth = (transactions = []) => {
+  const grouped = {};
+  transactions.forEach((tx) => {
+    const info = classifyTransaction(tx);
+    if (!info.isInvestmentFlow) return;
+    const date = getTransactionDate(tx);
+    if (!date) return;
+    const sortKey = date.getFullYear() * 100 + date.getMonth();
+    const monthYear = date.toLocaleString('en-IN', { month: 'short', year: 'numeric' });
+    if (!grouped[monthYear]) {
+      grouped[monthYear] = { name: monthYear, investedMinor: 0, redeemedMinor: 0, incomeMinor: 0, sortKey };
+    }
+    const minor = toMinor(tx.amount);
+    if (info.txKind === 'investment_buy' || info.txKind === 'investment_fee') {
+      grouped[monthYear].investedMinor += minor;
+    } else if (info.txKind === 'investment_sell' || info.txKind === 'investment_withdrawal') {
+      grouped[monthYear].redeemedMinor += minor;
+    } else if (info.isInvestmentIncome) {
+      grouped[monthYear].incomeMinor += minor;
+    }
+  });
+  return Object.values(grouped)
+    .sort((a, b) => a.sortKey - b.sortKey)
+    .map((m) => ({
+      name: m.name,
+      Invested: fromMinor(m.investedMinor),
+      Redeemed: fromMinor(m.redeemedMinor),
+      Returns: fromMinor(m.incomeMinor)
+    }));
+};
+
+/**
  * Calculates high-level summary: True Income and True Expenses (excluding transfers, CC payments, investments).
+ * Reports investment outflows and historical Record Only totals separately.
  */
 export const getAnalyticsSummary = (transactions) => {
   let incomeMinor = 0;
   let expenseMinor = 0;
+  let investedMinor = 0;
+  let redeemedMinor = 0;
+  let dividendMinor = 0;
+  let interestMinor = 0;
+  let historicalExpenseMinor = 0;
+  let historicalIncomeMinor = 0;
 
   transactions.forEach((tx) => {
     const info = classifyTransaction(tx);
-    if (info.isIncome) incomeMinor += toMinor(tx.amount);
-    else if (info.isExpense) expenseMinor += toMinor(tx.amount);
+    const minor = toMinor(tx.amount);
+    if (isRecordOnlyTransaction(tx)) {
+      if (info.isExpense) historicalExpenseMinor += minor;
+      else if (info.isIncome) historicalIncomeMinor += minor;
+    }
+    if (info.txKind === 'investment_dividend') {
+      dividendMinor += minor;
+      incomeMinor += minor;
+    } else if (info.txKind === 'investment_interest') {
+      interestMinor += minor;
+      incomeMinor += minor;
+    } else if (info.isIncome) {
+      incomeMinor += minor;
+    } else if (info.isExpense) {
+      expenseMinor += minor;
+    } else if (info.txKind === 'investment_buy' || info.txKind === 'investment_fee') {
+      investedMinor += minor;
+    } else if (info.txKind === 'investment_sell' || info.txKind === 'investment_withdrawal') {
+      redeemedMinor += minor;
+    }
   });
 
   return {
     income: fromMinor(incomeMinor),
-    expense: fromMinor(expenseMinor)
+    expense: fromMinor(expenseMinor),
+    invested: fromMinor(investedMinor),
+    redeemed: fromMinor(redeemedMinor),
+    dividends: fromMinor(dividendMinor),
+    interest: fromMinor(interestMinor),
+    historicalExpense: fromMinor(historicalExpenseMinor),
+    historicalIncome: fromMinor(historicalIncomeMinor)
   };
 };
 

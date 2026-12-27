@@ -501,21 +501,23 @@ const Dashboard = () => {
               {recentTransactions.map((tx) => {
                 const info = classifyTransaction(tx);
                 const isNeutral = info.isTransfer || info.isCreditPayment || info.isGiftCardPurchase;
-                const isCredit = info.isIncome || info.txKind === 'investment_sell';
+                const isInvBuy = info.txKind === 'investment_buy' || info.txKind === 'investment_fee';
+                const isCredit = info.isIncome || info.txKind === 'investment_sell' || info.txKind === 'investment_withdrawal';
                 return (
                   <div key={tx.id} className="entity-meta-row" style={{ padding: '7px 0', borderBottom: '1px solid var(--border-subtle)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                       <CategoryIcon category={tx.category} size={15} />
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.83rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {tx.description}
+                        <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.83rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{tx.description}</span>
+                          {info.isRecordOnly && <span className="status-pill warning" style={{ fontSize: '0.6rem', padding: '1px 6px' }}>Record Only</span>}
                         </div>
                         <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
                           {formatDate(tx.date)} · {getTransactionSourceLabel(tx, sourceCtx)}
                         </div>
                       </div>
                     </div>
-                    <strong className={isNeutral ? 'text-muted' : isCredit ? 'text-success' : 'text-danger'}>
+                    <strong className={isNeutral || isInvBuy ? 'text-primary' : isCredit ? 'text-success' : 'text-danger'}>
                       {isNeutral ? '' : isCredit ? '+' : '-'}{formatCurrency(tx.amount, currSymbol)}
                     </strong>
                   </div>

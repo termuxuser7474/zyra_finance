@@ -16,6 +16,8 @@ const COLLECTION_KEYS = {
   reminders: 'zyra_reminders_v1',
   giftCards: 'zyra_gift_cards_v1',
   investments: 'zyra_investments_v1',
+  investmentGoals: 'zyra_investment_goals_v1',
+  investmentPlatforms: 'zyra_investment_platforms_v1',
   statements: 'zyra_statements_v1'
 };
 
@@ -54,12 +56,28 @@ const safeWriteJSON = (key, data) => {
 };
 
 // Strip undefined properties before writing to Firestore (Firestore rejects undefined values)
+// Safely preserves Date instances, Firestore Timestamps, and FieldValue sentinels (deleteField/serverTimestamp)
+const isSpecialValue = (obj) => {
+  if (obj instanceof Date) return true;
+  if (typeof obj.toDate === 'function') return true; // Firestore Timestamp
+  if (typeof obj.isEqual === 'function' && ('seconds' in obj || 'nanoseconds' in obj)) return true;
+  if ('_methodName' in obj || typeof obj._toFieldTransform === 'function') return true; // Firestore FieldValue
+  return false;
+};
+
 const stripUndefined = (obj) => {
   if (obj === null || typeof obj !== 'object') return obj;
-  if (Array.isArray(obj)) return obj.map(stripUndefined);
+  if (isSpecialValue(obj)) return obj;
+  if (Array.isArray(obj)) return obj.filter((item) => item !== undefined).map(stripUndefined);
   const clean = {};
   Object.entries(obj).forEach(([k, v]) => {
-    if (v !== undefined) clean[k] = stripUndefined(v);
+    if (v !== undefined) {
+      if (typeof v === 'number' && !Number.isFinite(v)) {
+        clean[k] = 0;
+      } else {
+        clean[k] = stripUndefined(v);
+      }
+    }
   });
   return clean;
 };
@@ -192,6 +210,35 @@ export const storageService = {
       await deleteDoc(docRef);
     } catch (err) {
       console.error(`Error deleting from Firestore (${colName}):`, err);
+      throw err;
+    }
+  },
+
+  /**
+   * Executes multiple Firestore set/delete operations atomically using writeBatch.
+   * Each op: { type: 'set' | 'delete', colName: string, id: string, data?: object, merge?: boolean }
+   * Ensures linked transactions and investment/debt updates succeed or fail together.
+   */
+  commitFirestoreBatch: async (userId, ops = []) => {
+    if (!db || !userId || !ops.length) return;
+    try {
+      const chunks = chunkArray(ops, 400);
+      for (const chunk of chunks) {
+        const batch = writeBatch(db);
+        chunk.forEach((op) => {
+          const docId = String(op.id || op.data?.id || '');
+          if (!docId || !op.colName) return;
+          const docRef = doc(db, 'users', userId, op.colName, docId);
+          if (op.type === 'delete') {
+            batch.delete(docRef);
+          } else {
+            batch.set(docRef, stripUndefined(op.data), { merge: op.merge !== false });
+          }
+        });
+        await batch.commit();
+      }
+    } catch (err) {
+      console.error('Error committing atomic Firestore batch:', err);
       throw err;
     }
   },

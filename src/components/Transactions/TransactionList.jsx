@@ -6,7 +6,7 @@ import Button from '../ui/Button';
 import Modal from '../ui/Modal';
 import { useFinance } from '../../context/FinanceContext';
 import { formatCurrency, formatDate, formatTime, sortByRecent } from '../../utils/helpers';
-import { classifyTransaction, getTransactionSourceLabel } from '../../utils/financeEngine';
+import { classifyTransaction, getTransactionSourceLabel, getMixedAllocation, getInvestmentCategoryLabel } from '../../utils/financeEngine';
 import { CategoryIcon } from '../../utils/categoryIcons';
 import './TransactionList.css';
 
@@ -53,6 +53,8 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
       if (quickFilter === 'debit' && !info.isExpense) return false;
       if (quickFilter === 'credit' && !info.isIncome) return false;
       if (quickFilter === 'transfer' && !info.isTransfer && !info.isCreditPayment) return false;
+      if (quickFilter === 'investment' && !info.isInvestmentFlow && tx.category !== 'Investment') return false;
+      if (quickFilter === 'historical' && !info.isRecordOnly) return false;
       if (quickFilter === 'card' && info.paymentInstrument !== 'credit_card' && !tx.creditCardId) return false;
       if (quickFilter === 'gift_card' && info.paymentInstrument !== 'gift_card' && !tx.giftCardId) return false;
       if (quickFilter === 'split' && !tx.split?.enabled) return false;
@@ -88,19 +90,22 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
     return sortByRecent(list);
   }, [transactions, searchTerm, quickFilter, filters, sourceCtx]);
 
-  // Aggregate true stats for filtered items (excluding internal transfers & CC settlements)
+  // Aggregate true stats for filtered items (excluding internal transfers, CC settlements, investment principal)
   const summaryStats = useMemo(() => {
     let inflow = 0;
     let outflow = 0;
+    let invested = 0;
     filteredTransactions.forEach((tx) => {
       const info = classifyTransaction(tx);
       if (info.isIncome) inflow += Number(tx.amount) || 0;
       else if (info.isExpense) outflow += Number(tx.amount) || 0;
+      else if (info.txKind === 'investment_buy' || info.txKind === 'investment_fee') invested += Number(tx.amount) || 0;
     });
     return {
       count: filteredTransactions.length,
       inflow,
       outflow,
+      invested,
       net: inflow - outflow
     };
   }, [filteredTransactions]);
@@ -193,6 +198,8 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
             { key: 'all', label: 'All' },
             { key: 'debit', label: 'Expenses' },
             { key: 'credit', label: 'Income' },
+            { key: 'investment', label: 'Investments' },
+            { key: 'historical', label: 'Record Only' },
             { key: 'transfer', label: 'Transfers & Settlements' },
             { key: 'card', label: 'Credit Cards' },
             { key: 'gift_card', label: 'Gift Cards' },
@@ -284,6 +291,9 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
         <div className="summary-metrics">
           <span className="metric-in">Inflow: +{formatCurrency(summaryStats.inflow, currSymbol)}</span>
           <span className="metric-out">Outflow: -{formatCurrency(summaryStats.outflow, currSymbol)}</span>
+          {summaryStats.invested > 0 && (
+            <span style={{ color: 'var(--primary)', fontWeight: 600 }}>Invested: {formatCurrency(summaryStats.invested, currSymbol)}</span>
+          )}
           <span className={`metric-net ${summaryStats.net >= 0 ? 'pos' : 'neg'}`}>
             Net: {summaryStats.net >= 0 ? '+' : ''}{formatCurrency(summaryStats.net, currSymbol)}
           </span>
@@ -301,8 +311,9 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
           <div className="ledger-list-rows">
             {filteredTransactions.map((tx) => {
               const info = classifyTransaction(tx);
-              const isCredit = info.isIncome || info.txKind === 'investment_sell';
+              const isCredit = info.isIncome || info.txKind === 'investment_sell' || info.txKind === 'investment_withdrawal';
               const isNeutral = info.isTransfer || info.isCreditPayment || info.isGiftCardPurchase;
+              const isInvBuy = info.txKind === 'investment_buy' || info.txKind === 'investment_fee';
 
               return (
                 <div key={tx.id} className="ledger-row">
@@ -311,16 +322,25 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                     <div className="ledger-meta-col">
                       <div className="ledger-title-line">
                         <span className="ledger-desc">{tx.description || tx.category}</span>
+                        {info.isRecordOnly && <span className="status-pill warning">Record Only</span>}
                         {info.isTransfer && <span className="status-pill primary">Transfer</span>}
                         {info.isCreditPayment && <span className="status-pill info">Bill Settlement</span>}
-                        {info.txKind === 'investment_buy' && <span className="status-pill primary">Investment Buy</span>}
-                        {info.txKind === 'investment_sell' && <span className="status-pill success">Redemption</span>}
+                        {isInvBuy && <span className="status-pill primary">Investment</span>}
+                        {(info.txKind === 'investment_sell' || info.txKind === 'investment_withdrawal') && <span className="status-pill success">Redemption</span>}
+                        {info.txKind === 'investment_dividend' && <span className="status-pill success">Dividend</span>}
+                        {info.txKind === 'investment_interest' && <span className="status-pill success">Interest</span>}
+                        {info.isMixed && <span className="status-pill info">Mixed</span>}
                         {tx.split?.enabled && <span className="status-pill warning">Split</span>}
                       </div>
                       <div className="ledger-sub-line">
                         <span>{formatDate(tx.date)}</span>
                         <span>·</span>
-                        <span>{tx.category}</span>
+                        <span>
+                          {tx.category}
+                          {(tx.investmentSubCategory || (tx.category === 'Investment' && tx.subCategory))
+                            ? ` (${getInvestmentCategoryLabel(tx.investmentSubCategory || tx.subCategory)})`
+                            : ''}
+                        </span>
                         {tx.merchant && (
                           <>
                             <span>·</span>
@@ -333,7 +353,7 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                   </div>
 
                   <div className="ledger-right-col">
-                    <span className={`ledger-amount ${isNeutral ? 'text-muted' : isCredit ? 'text-success' : 'text-danger'}`}>
+                    <span className={`ledger-amount ${isNeutral || isInvBuy ? 'text-primary' : isCredit ? 'text-success' : 'text-danger'}`}>
                       {isNeutral ? '' : isCredit ? '+' : '-'}{formatCurrency(tx.amount, currSymbol, { mode: 'auto' })}
                     </span>
                     <div className="ledger-row-actions">
@@ -380,7 +400,8 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                 <div><span className="r-label">Ref #</span><span className="r-val">{inspectTx.transactionNumber || inspectTx.id.slice(0, 8)}</span></div>
                 <div><span className="r-label">Date</span><span className="r-val">{formatDate(inspectTx.date)} {inspectTx.includeTime ? formatTime(inspectTx.date) : ''}</span></div>
                 <div><span className="r-label">Kind</span><span className="r-val" style={{ textTransform: 'capitalize' }}>{info.txKind.replace(/_/g, ' ')}</span></div>
-                <div><span className="r-label">Category</span><span className="r-val">{inspectTx.category}</span></div>
+                <div><span className="r-label">Balance Impact</span><span className="r-val">{info.isRecordOnly ? 'Record Only (Historical)' : 'Affects Account Balance'}</span></div>
+                <div><span className="r-label">Category</span><span className="r-val">{inspectTx.category}{inspectTx.investmentSubCategory ? ` · ${getInvestmentCategoryLabel(inspectTx.investmentSubCategory)}` : ''}</span></div>
                 <div><span className="r-label">Source / Account</span><span className="r-val">{sourceLabel}</span></div>
                 <div><span className="r-label">Payment Mode</span><span className="r-val">{inspectTx.paymentMode || '—'}</span></div>
                 <div><span className="r-label">Channel</span><span className="r-val">{inspectTx.transactionNature || '—'}</span></div>
@@ -392,6 +413,26 @@ const TransactionList = ({ transactions, onDelete, onEdit }) => {
                   <div><span className="r-label">Due Date</span><span className="r-val">{formatDate(inspectTx.dueDate)}</span></div>
                 )}
               </div>
+
+              {info.isMixed && (() => {
+                const alloc = getMixedAllocation(inspectTx);
+                if (!alloc) return null;
+                const cashAcc = accounts.find((a) => a.id === alloc.cashAccountId);
+                const digAcc = accounts.find((a) => a.id === alloc.digitalAccountId);
+                return (
+                  <div className="receipt-split-box">
+                    <h4>Mixed Payment Breakdown</h4>
+                    <div className="entity-meta-row" style={{ marginTop: '4px' }}>
+                      <span>Cash ({cashAcc?.name || 'Cash Wallet'})</span>
+                      <strong>{formatCurrency(alloc.cashAmount, currSymbol, { mode: 'always' })}</strong>
+                    </div>
+                    <div className="entity-meta-row" style={{ marginTop: '4px' }}>
+                      <span>{alloc.digitalPaymentMode || 'UPI'} ({digAcc?.name || 'Bank'}{alloc.digitalAppUsed ? ` · ${alloc.digitalAppUsed}` : ''})</span>
+                      <strong>{formatCurrency(alloc.digitalAmount, currSymbol, { mode: 'always' })}</strong>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {inspectTx.split?.enabled && inspectTx.split.owes?.length > 0 && (
                 <div className="receipt-split-box">
