@@ -686,39 +686,6 @@ const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange })
         <div className="module-form-error" role="alert">{errorMsg}</div>
       )}
 
-      {/* Balance Impact Mode (Affect Balance vs Historical Record Only) */}
-      <div className={`tx-impact-box ${isRecordOnly ? 'historical' : ''}`}>
-        <div className="tx-impact-header">
-          <span className="tx-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', margin: 0 }}>
-            <History size={13} /> Balance Impact
-          </span>
-        </div>
-        <div className="tx-impact-toggle">
-          <button
-            type="button"
-            className={`tx-impact-btn ${!isRecordOnly ? 'active' : ''}`}
-            onClick={() => handleChange('balanceImpact', 'affect_balance')}
-          >
-            Affect Account Balance
-          </button>
-          <button
-            type="button"
-            className={`tx-impact-btn ${isRecordOnly ? 'active historical' : ''}`}
-            onClick={() => handleChange('balanceImpact', 'record_only')}
-          >
-            Record Only (Historical)
-          </button>
-        </div>
-        <p className="tx-impact-help">
-          <Info size={12} style={{ flexShrink: 0, marginTop: '2px' }} />
-          <span>
-            {isRecordOnly
-              ? 'Saves this entry to history and historical analytics WITHOUT changing your current account balance. Use this when the amount is already reflected in your account.'
-              : 'Normal mode: income increases and expenses/investments deduct from the selected account balance.'}
-          </span>
-        </p>
-      </div>
-
       {/* Core Category & Date */}
       <div className="tx-grid-2">
         {!isTransfer && (
@@ -1392,6 +1359,39 @@ const TransactionForm = ({ onSave, onCancel, initialData = null, onTypeChange })
           )}
         </div>
       )}
+
+      {/* Balance Impact Mode (Affect Balance vs Historical Record Only) */}
+      <div className={`tx-impact-box ${isRecordOnly ? 'historical' : ''}`}>
+        <div className="tx-impact-header">
+          <span className="tx-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', margin: 0 }}>
+            <History size={13} /> Balance Impact
+          </span>
+        </div>
+        <div className="tx-impact-toggle">
+          <button
+            type="button"
+            className={`tx-impact-btn ${!isRecordOnly ? 'active' : ''}`}
+            onClick={() => handleChange('balanceImpact', 'affect_balance')}
+          >
+            Affect Account Balance
+          </button>
+          <button
+            type="button"
+            className={`tx-impact-btn ${isRecordOnly ? 'active historical' : ''}`}
+            onClick={() => handleChange('balanceImpact', 'record_only')}
+          >
+            Record Only (Historical)
+          </button>
+        </div>
+        <p className="tx-impact-help">
+          <Info size={12} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <span>
+            {isRecordOnly
+              ? 'Saves this entry to history and historical analytics WITHOUT changing your current account balance. Use this when the amount is already reflected in your account.'
+              : 'Normal mode: income increases and expenses/investments deduct from the selected account balance.'}
+          </span>
+        </p>
+      </div>
 
       {/* Sticky Actions */}
       <div className="tx-form-actions">
