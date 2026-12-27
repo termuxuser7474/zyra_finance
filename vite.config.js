@@ -7,7 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'brand-logo.png'],
+      includeAssets: ['favicon.svg', 'favicon.png', 'brand-logo.png'],
       manifest: {
         name: 'Zyra Finance Manager',
         short_name: 'Zyra Finance',

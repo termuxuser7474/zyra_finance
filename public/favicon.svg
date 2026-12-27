@@ -1,14 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <!-- Rounded Base Background -->
-  <rect width="64" height="64" rx="14" fill="#0A0F1D"/>
-  <rect x="0.5" y="0.5" width="63" height="63" rx="13.5" stroke="#0066FF" stroke-opacity="0.4"/>
-  
-  <!-- Z Glyph (Electric Blue) -->
-  <path d="M12 16H36L20 34H36L30 48H8L24 30H10L12 16Z" fill="#0066FF"/>
-  
-  <!-- F Top Bar (Pure White) -->
-  <path d="M40 16H56L50 24H34L40 16Z" fill="#FFFFFF"/>
-  
-  <!-- F Middle Bar (Pure White) -->
-  <path d="M33 30H49L43 38H27L33 30Z" fill="#FFFFFF"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <rect width="100" height="100" rx="22" fill="#000000"/>
+  <g transform="translate(8, 27.6) scale(0.08163)">
+    <!-- Z Glyph (Exact Zyra Blue #0053FA) -->
+    <polygon points="85,0 638,0 250,437 560,437 460,547 0,547 384,107 192,107" fill="#0053FA"/>
+    <!-- F Top Bar (Pure White) -->
+    <polygon points="700,0 1029,0 929,108 604,108" fill="#FFFFFF"/>
+    <!-- F Lower Hook (Pure White) -->
+    <polygon points="526,208 854,208 762,309 580,309 509,386 363,386" fill="#FFFFFF"/>
+  </g>
 </svg>

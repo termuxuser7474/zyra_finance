@@ -19,28 +19,28 @@ export const BrandLogoMark = ({ size = 28, className = '' }) => {
 
 export const BrandLogoVector = ({ size = 32, className = '' }) => {
   return (
-    <svg 
+    <svg
       className={`brand-logo-vector ${className}`}
-      width={size * 1.5} 
-      height={size} 
-      viewBox="0 0 120 70" 
-      fill="none" 
+      width={size * 1.88}
+      height={size}
+      viewBox="0 0 1029 547"
+      fill="none"
       xmlns="http://www.w3.org/2000/svg"
     >
-      {/* Z Glyph in Electric Blue */}
-      <path 
-        d="M14 12H58L30 38H56L48 58H4L32 32H10L14 12Z" 
-        fill="#0066FF" 
+      {/* Z Glyph in Zyra Blue */}
+      <polygon
+        points="85,0 638,0 250,437 560,437 460,547 0,547 384,107 192,107"
+        fill="#0053FA"
       />
       {/* F Top Bar in Pure White */}
-      <path 
-        d="M66 12H112L102 24H56L66 12Z" 
-        fill="#FFFFFF" 
+      <polygon
+        points="700,0 1029,0 929,108 604,108"
+        fill="#FFFFFF"
       />
-      {/* F Middle Bar in Pure White */}
-      <path 
-        d="M52 32H94L84 44H42L52 32Z" 
-        fill="#FFFFFF" 
+      {/* F Lower Hook in Pure White */}
+      <polygon
+        points="526,208 854,208 762,309 580,309 509,386 363,386"
+        fill="#FFFFFF"
       />
     </svg>
   );
