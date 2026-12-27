@@ -75,6 +75,7 @@ const Dashboard = () => {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [addModalType, setAddModalType] = useState('Debit');
   const [confirmEraseStarterOpen, setConfirmEraseStarterOpen] = useState(false);
+  const [eraseConfirmText, setEraseConfirmText] = useState('');
   const [erasingStarter, setErasingStarter] = useState(false);
 
   const currSymbol = settings?.currency || '₹';
@@ -143,11 +144,12 @@ const Dashboard = () => {
   };
 
   const handleEraseStarterData = async () => {
-    if (erasingStarter) return;
+    if (erasingStarter || eraseConfirmText.trim().toUpperCase() !== 'DELETE') return;
     setErasingStarter(true);
     try {
       await clearAllData();
       setConfirmEraseStarterOpen(false);
+      setEraseConfirmText('');
       addToast('Starter portfolio erased. You are starting with a clean slate!', 'info');
     } catch (err) {
       addToast(err?.message || 'Failed to erase starter portfolio.', 'error');
@@ -202,7 +204,7 @@ const Dashboard = () => {
             >
               <X size={14} /> Keep &amp; Hide
             </Button>
-            <Button variant="danger" onClick={() => setConfirmEraseStarterOpen(true)}>
+            <Button variant="danger" onClick={() => { setEraseConfirmText(''); setConfirmEraseStarterOpen(true); }}>
               <Trash2 size={14} /> Erase Starter Data
             </Button>
           </div>
@@ -631,20 +633,35 @@ const Dashboard = () => {
       <Modal
         isOpen={confirmEraseStarterOpen}
         onClose={() => !erasingStarter && setConfirmEraseStarterOpen(false)}
-        title="Erase Starter Portfolio?"
+        title="Erase All Workspace Data?"
       >
         <div className="module-form">
-          <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-            This will permanently remove all currently loaded records (accounts, transactions, cards, bills, reminders, gift cards, and investments) so you can start with a clean balance.
-            <br />
-            <br />
-            <strong>Safety note:</strong> After erasing, this quick-erase banner will disappear automatically.
-          </p>
+          <div className="module-notice" style={{ background: 'var(--danger-subtle)', borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+            <AlertTriangle size={17} color="var(--danger)" />
+            <span>
+              <strong>Warning:</strong> This permanently deletes <strong>every</strong> record in this workspace ({transactions.length} transactions, {accounts.length} accounts, {creditCards.length} cards, and all investments/bills/reminders) — including both demo <em>and</em> any real records you added.
+            </span>
+          </div>
+          <div className="module-form-field">
+            <label>Type <strong>DELETE</strong> to confirm</label>
+            <input
+              type="text"
+              className="module-input"
+              placeholder="DELETE"
+              value={eraseConfirmText}
+              onChange={(e) => setEraseConfirmText(e.target.value)}
+              autoComplete="off"
+            />
+          </div>
           <div className="module-form-actions">
             <Button variant="secondary" onClick={() => setConfirmEraseStarterOpen(false)} disabled={erasingStarter}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={handleEraseStarterData} disabled={erasingStarter}>
+            <Button
+              variant="danger"
+              onClick={handleEraseStarterData}
+              disabled={erasingStarter || eraseConfirmText.trim().toUpperCase() !== 'DELETE'}
+            >
               <Trash2 size={14} /> {erasingStarter ? 'Erasing...' : 'Yes, Erase All Data'}
             </Button>
           </div>

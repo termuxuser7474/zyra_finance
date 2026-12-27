@@ -15,7 +15,8 @@ import {
   RefreshCw,
   ShieldCheck,
   CheckCircle2,
-  Compass
+  Compass,
+  AlertTriangle
 } from 'lucide-react';
 import './Settings.css';
 
@@ -31,6 +32,8 @@ const Settings = () => {
     reminders,
     giftCards,
     investments,
+    investmentGoals,
+    investmentPlatforms,
     statements,
     loadDemoData,
     clearAllData,
@@ -39,8 +42,21 @@ const Settings = () => {
   const { addToast } = useToast();
   const { restartTour } = useOnboarding();
 
+  const [confirmDemoOpen, setConfirmDemoOpen] = useState(false);
+  const [loadingDemo, setLoadingDemo] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [clearConfirmText, setClearConfirmText] = useState('');
   const [clearing, setClearing] = useState(false);
+
+  const totalExistingRecords =
+    transactions.length +
+    accounts.length +
+    creditCards.length +
+    bills.length +
+    reminders.length +
+    giftCards.length +
+    investments.length +
+    investmentGoals.length;
 
   const settingsKey = `${settings?.monthlyBudget ?? ''}|${settings?.currency || '₹'}|${settings?.theme || 'light'}|${settings?.categoryBudgets?.Food ?? ''}|${settings?.categoryBudgets?.Shopping ?? ''}|${settings?.categoryBudgets?.Bills ?? ''}`;
 
@@ -52,18 +68,23 @@ const Settings = () => {
     addToast('Preferences saved successfully!', 'success');
   };
 
-  const handleLoadDemo = async () => {
+  const handleLoadDemoConfirm = async () => {
+    if (loadingDemo) return;
+    setLoadingDemo(true);
     try {
       await loadDemoData();
+      setConfirmDemoOpen(false);
       addToast('Starter portfolio initialized across all modules!', 'success');
     } catch {
       addToast('Failed to load starter portfolio.', 'error');
+    } finally {
+      setLoadingDemo(false);
     }
   };
 
   const handleExportJSON = () => {
     const backup = {
-      version: '3.0',
+      version: '3.1',
       exportedAt: new Date().toISOString(),
       settings,
       transactions,
@@ -74,6 +95,8 @@ const Settings = () => {
       reminders,
       giftCards,
       investments,
+      investmentGoals,
+      investmentPlatforms,
       statements
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -111,11 +134,12 @@ const Settings = () => {
   };
 
   const handleClearConfirm = async () => {
-    if (clearing) return;
+    if (clearing || clearConfirmText.trim().toUpperCase() !== 'DELETE') return;
     setClearing(true);
     try {
       await clearAllData();
       setConfirmClearOpen(false);
+      setClearConfirmText('');
       addToast('All financial records cleared.', 'info');
     } catch (err) {
       addToast(err?.message || 'Failed to clear records.', 'error');
@@ -178,7 +202,7 @@ const Settings = () => {
                 <span className="action-title">Starter Portfolio</span>
                 <span className="action-desc">Populate bank accounts, UPI links, cards, gift cards, reminders &amp; ledger</span>
               </div>
-              <Button variant="secondary" onClick={handleLoadDemo}>
+              <Button variant="secondary" onClick={() => setConfirmDemoOpen(true)}>
                 <RefreshCw size={15} />
                 <span>Load Portfolio</span>
               </Button>
@@ -217,7 +241,7 @@ const Settings = () => {
                 <span className="action-title text-danger">Reset All Records</span>
                 <span className="action-desc">Permanently wipe all financial records across every module</span>
               </div>
-              <Button variant="danger" onClick={() => setConfirmClearOpen(true)}>
+              <Button variant="danger" onClick={() => { setClearConfirmText(''); setConfirmClearOpen(true); }}>
                 <Trash2 size={15} />
                 <span>Clear All</span>
               </Button>
@@ -232,18 +256,83 @@ const Settings = () => {
         </div>
       </div>
 
+      {/* Confirm Load Starter Portfolio Modal */}
+      <Modal
+        isOpen={confirmDemoOpen}
+        onClose={() => !loadingDemo && setConfirmDemoOpen(false)}
+        title="Load Starter Portfolio?"
+      >
+        <div className="module-form">
+          <div className="module-notice warning">
+            <AlertTriangle size={17} color="var(--warning)" />
+            <span>
+              {totalExistingRecords > 0 ? (
+                <>
+                  <strong>Warning: You already have {totalExistingRecords} existing record(s)</strong> ({transactions.length} transactions, {accounts.length} accounts, {investments.length} investments). Loading the starter portfolio will add sample records alongside your cloud data (or overwrite local sandbox data).
+                </>
+              ) : (
+                <>This will add sample accounts, transactions, cards, reminders, and investments so you can explore Zyra Finance.</>
+              )}
+            </span>
+          </div>
+          {totalExistingRecords > 0 && (
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
+              <strong>Tip:</strong> Export a JSON backup first. Do <em>not</em> use &ldquo;Clear All&rdquo; afterward if you want to keep your real records.
+            </p>
+          )}
+          <div className="module-form-actions">
+            {totalExistingRecords > 0 && (
+              <Button variant="secondary" onClick={handleExportJSON} disabled={loadingDemo}>
+                <Download size={14} /> Export Backup First
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => setConfirmDemoOpen(false)} disabled={loadingDemo}>
+              Cancel
+            </Button>
+            <Button onClick={handleLoadDemoConfirm} disabled={loadingDemo}>
+              <RefreshCw size={14} /> {loadingDemo ? 'Loading...' : 'Yes, Load Portfolio'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
       {/* Confirm Clear Modal */}
       <Modal
         isOpen={confirmClearOpen}
-        onClose={() => setConfirmClearOpen(false)}
+        onClose={() => !clearing && setConfirmClearOpen(false)}
         title="Confirm Complete Reset"
       >
-        <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-          This will permanently delete all transactions, accounts, cards, bills, reminders, gift cards, and investments in this workspace. Consider exporting a JSON backup first.
-        </p>
-        <div className="module-form-actions">
-          <Button variant="secondary" onClick={() => setConfirmClearOpen(false)} disabled={clearing}>Cancel</Button>
-          <Button variant="danger" onClick={handleClearConfirm} disabled={clearing}>{clearing ? 'Clearing...' : 'Yes, Wipe Everything'}</Button>
+        <div className="module-form">
+          <div className="module-notice" style={{ background: 'var(--danger-subtle)', borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+            <AlertTriangle size={17} color="var(--danger)" />
+            <span>
+              <strong>Permanent Action:</strong> This will delete <strong>all {totalExistingRecords} record(s)</strong> ({transactions.length} transactions, {accounts.length} accounts, {creditCards.length} cards, {investments.length} investments, {investmentGoals.length} goals, bills, reminders, and gift cards) — including both demo and real data.
+            </span>
+          </div>
+          <div className="module-form-field">
+            <label>Type <strong>DELETE</strong> to confirm</label>
+            <input
+              type="text"
+              className="module-input"
+              placeholder="DELETE"
+              value={clearConfirmText}
+              onChange={(e) => setClearConfirmText(e.target.value)}
+              autoComplete="off"
+            />
+          </div>
+          <div className="module-form-actions">
+            <Button variant="secondary" onClick={handleExportJSON} disabled={clearing}>
+              <Download size={14} /> Export Backup
+            </Button>
+            <Button variant="secondary" onClick={() => setConfirmClearOpen(false)} disabled={clearing}>Cancel</Button>
+            <Button
+              variant="danger"
+              onClick={handleClearConfirm}
+              disabled={clearing || clearConfirmText.trim().toUpperCase() !== 'DELETE'}
+            >
+              <Trash2 size={14} /> {clearing ? 'Clearing...' : 'Yes, Wipe Everything'}
+            </Button>
+          </div>
         </div>
       </Modal>
     </div>
