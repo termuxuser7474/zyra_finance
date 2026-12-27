@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { storageService } from '../services/storageService';
+import { getDemoPortfolio } from '../utils/dummyData';
 import { useAuth } from './AuthContext';
 import { sortByRecent } from '../utils/helpers';
 import {
@@ -1283,20 +1284,72 @@ export const FinanceProvider = ({ children }) => {
 
   // --------- DEMO / CLEAR / IMPORT ---------
   const loadDemoData = useCallback(async () => {
-    const portfolio = storageService.resetWithDemoPortfolio();
+    const rawPortfolio = getDemoPortfolio();
+
+    // Preserve existing createdAt timestamps for any demo IDs already in state
+    // so re-loading the starter portfolio never violates Firestore's createdAtNotModified() rule.
+    const existingByCol = {
+      transactions,
+      accounts,
+      paymentApps,
+      creditCards,
+      bills,
+      reminders,
+      giftCards,
+      investments,
+      investmentGoals,
+      investmentPlatforms,
+      statements
+    };
+
+    const mergeCreatedAt = (colName, items = []) => {
+      const existingMap = new Map((existingByCol[colName] || []).map((x) => [x.id, x]));
+      return items.map((item) => {
+        const prev = existingMap.get(item.id);
+        if (!prev) return item;
+        const copy = { ...item, updatedAt: Date.now() };
+        if (prev.createdAt !== undefined) copy.createdAt = prev.createdAt;
+        else delete copy.createdAt;
+        return copy;
+      });
+    };
+
+    const portfolio = {
+      ...rawPortfolio,
+      transactions: mergeCreatedAt('transactions', rawPortfolio.transactions || []),
+      accounts: mergeCreatedAt('accounts', rawPortfolio.accounts || []),
+      paymentApps: mergeCreatedAt('paymentApps', rawPortfolio.paymentApps || []),
+      creditCards: mergeCreatedAt('creditCards', rawPortfolio.creditCards || []),
+      bills: mergeCreatedAt('bills', rawPortfolio.bills || []),
+      reminders: mergeCreatedAt('reminders', rawPortfolio.reminders || []),
+      giftCards: mergeCreatedAt('giftCards', rawPortfolio.giftCards || []),
+      investments: mergeCreatedAt('investments', rawPortfolio.investments || []),
+      investmentGoals: mergeCreatedAt('investmentGoals', rawPortfolio.investmentGoals || []),
+      investmentPlatforms: mergeCreatedAt('investmentPlatforms', rawPortfolio.investmentPlatforms || []),
+      statements: mergeCreatedAt('statements', rawPortfolio.statements || [])
+    };
+
     const sortedTx = sortByRecent(portfolio.transactions);
 
     if (user) {
       try {
         await Promise.all([
           storageService.bulkSaveFirestoreTransactions(user.uid, sortedTx),
-          ...COLLECTIONS.map((col) =>
-            storageService.bulkSaveFirestoreDocs(user.uid, col, portfolio[col] || [])
-          )
+          ...COLLECTIONS.map((col) => {
+            const list = portfolio[col] || [];
+            return list.length > 0
+              ? storageService.bulkSaveFirestoreDocs(user.uid, col, list)
+              : Promise.resolve();
+          })
         ]);
       } catch (err) {
         throw new Error(formatFirestoreError(err, 'starter portfolio'));
       }
+    } else {
+      storageService.saveLocalTransactions(sortedTx);
+      COLLECTIONS.forEach((col) => {
+        storageService.saveLocalCollection(col, portfolio[col] || []);
+      });
     }
 
     setTransactions(sortedTx);
@@ -1310,7 +1363,7 @@ export const FinanceProvider = ({ children }) => {
     setStatements(portfolio.statements || []);
     updateSettings({ starterPortfolioActive: true, starterBannerDismissed: false });
     return sortedTx;
-  }, [user, updateSettings]);
+  }, [user, updateSettings, transactions, accounts, paymentApps, creditCards, bills, reminders, giftCards, investments, investmentGoals, investmentPlatforms, statements]);
 
   const clearAllData = useCallback(async () => {
     if (user) {
