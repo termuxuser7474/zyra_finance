@@ -77,6 +77,8 @@ const Dashboard = () => {
   const [confirmEraseStarterOpen, setConfirmEraseStarterOpen] = useState(false);
   const [eraseConfirmText, setEraseConfirmText] = useState('');
   const [erasingStarter, setErasingStarter] = useState(false);
+  const [confirmLoadDemoOpen, setConfirmLoadDemoOpen] = useState(false);
+  const [loadingStarter, setLoadingStarter] = useState(false);
 
   const currSymbol = settings?.currency || '₹';
   const monthlyDebits = getMonthlyDebits();
@@ -98,12 +100,17 @@ const Dashboard = () => {
   );
 
   const handleLoadStarterPortfolio = async () => {
+    if (loadingStarter) return;
+    setLoadingStarter(true);
     try {
       await loadDemoData();
+      setConfirmLoadDemoOpen(false);
       addToast('Starter portfolio initialized across accounts, cards, reminders & investments!', 'success');
     } catch (err) {
       console.error(err);
       addToast(err?.message || 'Failed to initialize starter portfolio.', 'error');
+    } finally {
+      setLoadingStarter(false);
     }
   };
 
@@ -143,8 +150,19 @@ const Dashboard = () => {
     }
   };
 
+  const realTxCount = useMemo(
+    () => transactions.filter((t) => !String(t.id || '').startsWith('tx-demo-')).length,
+    [transactions]
+  );
+  const hasDemoTx = useMemo(
+    () => transactions.some((t) => String(t.id || '').startsWith('tx-demo-')),
+    [transactions]
+  );
+  const allTxDemo = hasDemoTx && realTxCount === 0;
+
   const handleEraseStarterData = async () => {
-    if (erasingStarter || eraseConfirmText.trim().toUpperCase() !== 'DELETE') return;
+    const needsTypedConfirm = realTxCount > 0;
+    if (erasingStarter || (needsTypedConfirm && eraseConfirmText.trim().toUpperCase() !== 'DELETE')) return;
     setErasingStarter(true);
     try {
       await clearAllData();
@@ -172,7 +190,10 @@ const Dashboard = () => {
   }
 
   const isEmptyAccount = transactions.length === 0 && accounts.length === 0 && creditCards.length === 0;
-  const showStarterCleanupBanner = Boolean(settings?.starterPortfolioActive) && !isEmptyAccount;
+  const showStarterCleanupBanner =
+    !isEmptyAccount &&
+    !settings?.starterBannerDismissed &&
+    (Boolean(settings?.starterPortfolioActive) || allTxDemo);
 
   return (
     <div className="module-page animation-fade-in">
@@ -233,7 +254,7 @@ const Dashboard = () => {
           </div>
 
           <div className="onboarding-steps-grid">
-            <div className="onboarding-step-card primary-highlight" onClick={handleLoadStarterPortfolio}>
+            <div className="onboarding-step-card primary-highlight" onClick={() => setConfirmLoadDemoOpen(true)}>
               <div className="step-num-badge">1</div>
               <div className="step-info">
                 <h4>Initialize Starter Portfolio</h4>
@@ -629,30 +650,70 @@ const Dashboard = () => {
           </div>
         </div>
       </Modal>
+      {/* Confirm Load Starter Portfolio Modal */}
+      <Modal
+        isOpen={confirmLoadDemoOpen}
+        onClose={() => !loadingStarter && setConfirmLoadDemoOpen(false)}
+        title="Load Starter Portfolio?"
+      >
+        <div className="module-form">
+          <div className="module-notice warning">
+            <AlertTriangle size={17} color="var(--warning)" />
+            <span>
+              <strong>Sample Data Notice:</strong> This will populate sample bank accounts, credit cards, gift cards, reminders, investments, and transactions so you can explore Zyra Finance.
+            </span>
+          </div>
+          <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            Once loaded, an <strong>Erase Starter Data</strong> bar will stay at the top so you can reset back to a clean slate before adding real entries.
+            <br />
+            After you start entering real transactions, avoid using <em>Erase All / Clear All</em> unless you export a backup first.
+          </p>
+          <div className="module-form-actions">
+            <Button variant="secondary" onClick={() => setConfirmLoadDemoOpen(false)} disabled={loadingStarter}>
+              Cancel
+            </Button>
+            <Button onClick={handleLoadStarterPortfolio} disabled={loadingStarter}>
+              <RefreshCw size={14} /> {loadingStarter ? 'Loading...' : 'Yes, Load Starter Portfolio'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
       {/* Confirm Erase Starter Portfolio Modal */}
       <Modal
         isOpen={confirmEraseStarterOpen}
         onClose={() => !erasingStarter && setConfirmEraseStarterOpen(false)}
-        title="Erase All Workspace Data?"
+        title={realTxCount > 0 ? 'Erase All Workspace Data?' : 'Erase Starter Portfolio?'}
       >
         <div className="module-form">
-          <div className="module-notice" style={{ background: 'var(--danger-subtle)', borderColor: 'rgba(239, 68, 68, 0.35)' }}>
-            <AlertTriangle size={17} color="var(--danger)" />
-            <span>
-              <strong>Warning:</strong> This permanently deletes <strong>every</strong> record in this workspace ({transactions.length} transactions, {accounts.length} accounts, {creditCards.length} cards, and all investments/bills/reminders) — including both demo <em>and</em> any real records you added.
-            </span>
-          </div>
-          <div className="module-form-field">
-            <label>Type <strong>DELETE</strong> to confirm</label>
-            <input
-              type="text"
-              className="module-input"
-              placeholder="DELETE"
-              value={eraseConfirmText}
-              onChange={(e) => setEraseConfirmText(e.target.value)}
-              autoComplete="off"
-            />
-          </div>
+          {realTxCount > 0 ? (
+            <>
+              <div className="module-notice" style={{ background: 'var(--danger-subtle)', borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+                <AlertTriangle size={17} color="var(--danger)" />
+                <span>
+                  <strong>Warning — Real Data Detected:</strong> You have <strong>{realTxCount} non-demo transaction(s)</strong> alongside starter data. Erasing will permanently delete <strong>EVERY</strong> record ({transactions.length} transactions, {accounts.length} accounts, {creditCards.length} cards, and all investments/bills/reminders).
+                </span>
+              </div>
+              <div className="module-form-field">
+                <label>Type <strong>DELETE</strong> to confirm</label>
+                <input
+                  type="text"
+                  className="module-input"
+                  placeholder="DELETE"
+                  value={eraseConfirmText}
+                  onChange={(e) => setEraseConfirmText(e.target.value)}
+                  autoComplete="off"
+                />
+              </div>
+            </>
+          ) : (
+            <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              Only starter/sample data is currently loaded ({transactions.length} sample transactions, {accounts.length} sample accounts).
+              <br />
+              <br />
+              Erasing it gives you a completely clean workspace, and this banner will disappear afterward for safety.
+            </p>
+          )}
           <div className="module-form-actions">
             <Button variant="secondary" onClick={() => setConfirmEraseStarterOpen(false)} disabled={erasingStarter}>
               Cancel
@@ -660,9 +721,9 @@ const Dashboard = () => {
             <Button
               variant="danger"
               onClick={handleEraseStarterData}
-              disabled={erasingStarter || eraseConfirmText.trim().toUpperCase() !== 'DELETE'}
+              disabled={erasingStarter || (realTxCount > 0 && eraseConfirmText.trim().toUpperCase() !== 'DELETE')}
             >
-              <Trash2 size={14} /> {erasingStarter ? 'Erasing...' : 'Yes, Erase All Data'}
+              <Trash2 size={14} /> {erasingStarter ? 'Erasing...' : (realTxCount > 0 ? 'Yes, Erase All Data' : 'Yes, Erase Starter Data')}
             </Button>
           </div>
         </div>

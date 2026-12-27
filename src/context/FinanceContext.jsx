@@ -1308,7 +1308,7 @@ export const FinanceProvider = ({ children }) => {
     setBills(portfolio.bills);
     setReminders(portfolio.reminders);
     setStatements(portfolio.statements || []);
-    updateSettings({ starterPortfolioActive: true });
+    updateSettings({ starterPortfolioActive: true, starterBannerDismissed: false });
     return sortedTx;
   }, [user, updateSettings]);
 
@@ -1366,7 +1366,7 @@ export const FinanceProvider = ({ children }) => {
   }, [user, transactions, accounts, paymentApps, creditCards, bills, reminders, giftCards, investments, investmentGoals, investmentPlatforms, statements, updateSettings]);
 
   const dismissStarterBanner = useCallback(() => {
-    updateSettings({ starterPortfolioActive: false });
+    updateSettings({ starterPortfolioActive: false, starterBannerDismissed: true });
   }, [updateSettings]);
 
   const importData = useCallback(async (backup) => {
