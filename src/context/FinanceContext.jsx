@@ -457,9 +457,10 @@ export const FinanceProvider = ({ children }) => {
 
   // --------- TRANSACTIONS ---------
   const formatFirestoreError = (err, label = 'cloud') => {
-    const isPerm = err?.code === 'permission-denied' || String(err?.message || '').toLowerCase().includes('permission');
+    const code = err?.code || '';
+    const isPerm = code === 'permission-denied' || String(err?.message || '').toLowerCase().includes('permission');
     if (isPerm) {
-      return `Firestore permission denied (${label}). Verify firestore.rules is published in Firebase Console -> Firestore Database -> Rules.`;
+      return `Firestore permission denied (${label}${code ? `: ${code}` : ''}). Publish the updated firestore.rules in Firebase Console -> Firestore Database -> Rules.`;
     }
     return err?.message || `Failed to save ${label}.`;
   };
@@ -1332,18 +1333,23 @@ export const FinanceProvider = ({ children }) => {
     const sortedTx = sortByRecent(portfolio.transactions);
 
     if (user) {
-      try {
-        await Promise.all([
-          storageService.bulkSaveFirestoreTransactions(user.uid, sortedTx),
-          ...COLLECTIONS.map((col) => {
-            const list = portfolio[col] || [];
-            return list.length > 0
-              ? storageService.bulkSaveFirestoreDocs(user.uid, col, list)
-              : Promise.resolve();
-          })
-        ]);
-      } catch (err) {
-        throw new Error(formatFirestoreError(err, 'starter portfolio'));
+      const saveSteps = [
+        ['transactions', () => storageService.bulkSaveFirestoreTransactions(user.uid, sortedTx)],
+        ...COLLECTIONS.map((col) => {
+          const list = portfolio[col] || [];
+          return [
+            col,
+            () => (list.length > 0 ? storageService.bulkSaveFirestoreDocs(user.uid, col, list) : Promise.resolve())
+          ];
+        })
+      ];
+
+      for (const [colName, run] of saveSteps) {
+        try {
+          await run();
+        } catch (err) {
+          throw new Error(formatFirestoreError(err, `starter portfolio → ${colName}`));
+        }
       }
     } else {
       storageService.saveLocalTransactions(sortedTx);

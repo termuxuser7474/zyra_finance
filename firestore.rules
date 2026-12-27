@@ -16,33 +16,30 @@ rules_version = '2';
 //   - type: string ('Debit' or 'Credit')
 //   - description: string (size 1..500)
 //   - category: string (size 0..100)
-// Optional fields (legacy + extended ledger):
-//   - id, transactionNumber, subCategory, paymentMode, appUsed,
-//     transactionNature, forWhom, settledTransactionId, txKind,
-//     accountId, fromAccountId, toAccountId, creditCardId,
-//     giftCardId, paymentAppId, paymentInstrument, billingCycle,
-//     merchant, bnplProvider, investmentId, billId, reminderId,
-//     notes: string | null
-//   - date, dueDate: string | timestamp | null
-//   - createdAt, updatedAt: number | timestamp | string | null
-//   - includeTime, bnplSettled: bool | null
-//   - settledOweIndex: number (>= 0) | null
-//   - split: map (<= 20 keys; optional owes list <= 50) | null
-//   - mixedSplit: map (<= 16 keys; validated numeric/string fields) | null
-//   - balanceImpact: 'affect_balance' | 'record_only' | null
+// Optional fields (streamlined core + extended ledger):
+//   - id, txKind, accountId, fromAccountId, toAccountId, creditCardId,
+//     giftCardId, paymentAppId, paymentMode, transactionNature,
+//     investmentId, linkedInvestmentId, investmentSubCategory,
+//     investmentAction, investmentPlatform, investmentGoalId,
+//     investmentTradeId, newInvestmentName, notes: string | null
+//   - date: string (<= 64) | timestamp | null
+//   - createdAt, updatedAt: number (>= 0) | timestamp | string (<= 64) | null
 //   - isHistorical, affectBalance, affectHolding,
 //     createNewInvestment: bool | null
-//   - investmentSubCategory, investmentAction, linkedInvestmentId,
-//     investmentPlatform, investmentGoalId, investmentTradeId,
-//     newInvestmentName: string | null
-//   - investmentQty, investmentPrice, investmentFees: number (>= 0, <= 1e12) | null
+//   - investmentQty, investmentPrice, investmentFees: number (0..1e12) | null
+//   - balanceImpact: 'affect_balance' | 'record_only' | null
+//   - split: map (<= 20 keys; optional owes list <= 50) | null
+//   - mixedSplit: map (<= 16 keys; legacy { online, offline } and/or
+//       { cashAmount, cashAccountId, digitalAmount, digitalAccountId,
+//         digitalPaymentAppId, digitalAppUsed, digitalPaymentMode }) | null
 //
 // Collection: /users/{userId}/preferences/{settingDoc}
 // Fields:
-//   - monthlyBudget: number (>= 0) | null (optional)
+//   - monthlyBudget: number (0..1e12) | null (optional)
 //   - categoryBudgets: map (<= 100 keys) | null (optional)
 //   - currency, theme, defaultPaymentMode: string | null (optional)
-//   - Up to 100 top-level keys allowed for future settings docs.
+//   - createdAt, updatedAt: audit time | null (optional)
+//   - Up to 100 top-level keys allowed for settings / onboarding docs.
 //
 // Collection: /users/{userId}/accounts/{accountId}
 // Required: name (string 1..120), accountType (string 1..64),
@@ -60,10 +57,10 @@ rules_version = '2';
 // Required: cardName (string 1..120), issuer (string 0..120),
 //           creditLimit (number 0..1e12)
 // Optional: id, cardNumberMasked, cardType, color, notes,
-//           openingOutstanding (>= 0), billingCycleDay (0..31),
-//           statementDate (0..31 or date), dueDateDay (0..31),
-//           minDuePercent (0..100), annualFee (>= 0), active (bool),
-//           createdAt, updatedAt
+//           openingOutstanding (0..1e12), billingCycleDay (0..31),
+//           statementDate (number 0..31 | date string <= 64 | timestamp | null),
+//           dueDateDay (0..31), minDuePercent (0..100), annualFee (0..1e8),
+//           active (bool), createdAt, updatedAt
 //
 // Collection: /users/{userId}/bills/{billId}
 // Required: title (string 1..200), amount (number 0..1e12),
@@ -77,7 +74,7 @@ rules_version = '2';
 //           dueDate (string 0..64), status (string 1..64)
 // Optional: id, category, accountId, creditCardId, billId,
 //           investmentId, isSipReminder (bool), platform,
-//           recurrence, customDays (>= 0), description, notes,
+//           recurrence, customDays (0..36500), description, notes,
 //           createdAt, updatedAt
 //
 // Collection: /users/{userId}/giftCards/{giftCardId}
@@ -89,20 +86,17 @@ rules_version = '2';
 //
 // Collection: /users/{userId}/investments/{investmentId}
 // Required: name (string 1..150), category (string 1..64)
-// Optional: id, symbol, exchange, priceSource, investmentDate,
-//           maturityDate, accountId, notes, quantity (>= 0),
-//           avgPurchasePrice (>= 0), purchasePrice (>= 0),
-//           investedAmount (>= 0), currentPrice (>= 0),
-//           interestRate (>= 0), realizedPnL (number),
+// Optional: id, symbol, exchange, priceSource, accountId, notes,
 //           subCategory, platform, platformId, status, archived (bool),
-//           investmentType, fundCategory, sipAmount (>= 0), sipFrequency,
-//           sipDate (0..31 or string <= 32), nextSipDate, units (>= 0),
-//           purchaseNav (>= 0), currentNav (>= 0), institution,
-//           principalAmount (>= 0), startDate, compoundingFrequency,
-//           estimatedMaturityValue (>= 0), interestReceived (>= 0),
-//           dividendReceived (>= 0), feesTotal (>= 0), maturityStatus,
-//           unitLabel, lastValuationDate, sourceTransactionId, goalId,
-//           brokerage (>= 0), monthlyDeposit (>= 0), tenureMonths (0..1200),
+//           investmentType, goalId, sourceTransactionId,
+//           investmentDate, maturityDate, nextSipDate, startDate,
+//           lastValuationDate, sipDate (number 0..31 | string <= 32 | null),
+//           quantity, avgPurchasePrice, purchasePrice, investedAmount,
+//           currentPrice, sipAmount, purchaseNav, currentNav,
+//           principalAmount, estimatedMaturityValue, interestReceived,
+//           dividendReceived, feesTotal, brokerage, monthlyDeposit (0..1e12),
+//           interestRate (0..1000), realizedPnL (-1e12..1e12),
+//           tenureMonths (0..1200),
 //           trades (list <= 1000), valuationHistory (list <= 1000),
 //           dividendHistory (list <= 500), interestHistory (list <= 500),
 //           createdAt, updatedAt
@@ -121,9 +115,9 @@ rules_version = '2';
 // Required: creditCardId (string 1..128), periodLabel (string 1..150),
 //           totalAmount (number 0..1e12)
 // Optional: id, cardName, issuer, maskedNumber, startDate, endDate,
-//           generatedAt, status, notes, totalCharges (>= 0),
-//           totalPayments (>= 0), minimumDue (>= 0),
-//           minDuePercent (0..100), transactionCount (>= 0),
+//           generatedAt, status, notes, totalCharges (0..1e12),
+//           totalPayments (0..1e12), minimumDue (0..1e12),
+//           minDuePercent (0..100), transactionCount (0..100000),
 //           charges (list <= 500), payments (list <= 500),
 //           transactions (list <= 500), createdAt, updatedAt
 //
@@ -154,15 +148,12 @@ service cloud.firestore {
     }
 
     function uidNotModified() {
-      return !('uid' in resource.data)
-        || !('uid' in request.resource.data)
-        || request.resource.data.uid == resource.data.uid;
-    }
-
-    function createdAtNotModified() {
-      return !('createdAt' in resource.data)
-        || !('createdAt' in request.resource.data)
-        || request.resource.data.createdAt == resource.data.createdAt;
+      return (!('uid' in resource.data)
+          && (!('uid' in request.resource.data)
+              || request.resource.data.uid == request.auth.uid))
+        || ('uid' in resource.data
+            && 'uid' in request.resource.data
+            && request.resource.data.uid == resource.data.uid);
     }
 
     function isBoundedString(val, minLen, maxLen) {
@@ -174,80 +165,87 @@ service cloud.firestore {
     }
 
     function isOptionalString(data, field, maxLen) {
-      return !(field in data)
-        || data[field] == null
-        || (data[field] is string && data[field].size() <= maxLen);
+      let v = data.get(field, null);
+      return v == null || (v is string && v.size() <= maxLen);
     }
 
     function isOptionalBool(data, field) {
-      return !(field in data)
-        || data[field] == null
-        || data[field] is bool;
+      let v = data.get(field, null);
+      return v == null || v is bool;
     }
 
     function isOptionalBoundedNumber(data, field, minVal, maxVal) {
-      return !(field in data)
-        || data[field] == null
-        || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+      let v = data.get(field, null);
+      return v == null || (v is number && v >= minVal && v <= maxVal);
     }
 
     function isOptionalDateValue(data, field) {
-      return !(field in data)
-        || data[field] == null
-        || (data[field] is string && data[field].size() <= 64)
-        || data[field] is timestamp;
+      let v = data.get(field, null);
+      return v == null
+        || (v is string && v.size() <= 64)
+        || v is timestamp;
+    }
+
+    function isOptionalDayOrDate(data, field) {
+      let v = data.get(field, null);
+      return v == null
+        || (v is number && v >= 0 && v <= 31)
+        || (v is string && v.size() <= 64)
+        || v is timestamp;
+    }
+
+    function isOptionalDayOrString(data, field, maxLen) {
+      let v = data.get(field, null);
+      return v == null
+        || (v is number && v >= 0 && v <= 31)
+        || (v is string && v.size() <= maxLen);
     }
 
     function isOptionalAuditTime(data, field) {
-      return !(field in data)
-        || data[field] == null
-        || (data[field] is number && data[field] >= 0)
-        || data[field] is timestamp
-        || (data[field] is string && data[field].size() <= 64);
+      let v = data.get(field, null);
+      return v == null
+        || (v is number && v >= 0)
+        || v is timestamp
+        || (v is string && v.size() <= 64);
     }
 
     function isOptionalList(data, field, maxSize) {
-      return !(field in data)
-        || data[field] == null
-        || (data[field] is list && data[field].size() <= maxSize);
+      let v = data.get(field, null);
+      return v == null || (v is list && v.size() <= maxSize);
     }
 
     function isOptionalMap(data, field, maxKeys) {
-      return !(field in data)
-        || data[field] == null
-        || (data[field] is map && data[field].keys().size() <= maxKeys);
+      let v = data.get(field, null);
+      return v == null || (v is map && v.keys().size() <= maxKeys);
     }
 
     function isValidSplit(data) {
-      return !('split' in data)
-        || data.split == null
-        || (data.split is map
-            && data.split.keys().size() <= 20
-            && isOptionalList(data.split, 'owes', 50));
+      let s = data.get('split', null);
+      return s == null
+        || (s is map
+            && s.keys().size() <= 20
+            && isOptionalList(s, 'owes', 50));
     }
 
     function isValidMixedSplit(data) {
-      return !('mixedSplit' in data)
-        || data.mixedSplit == null
-        || (data.mixedSplit is map
-            && data.mixedSplit.keys().size() <= 16
-            && isOptionalBoundedNumber(data.mixedSplit, 'online', 0, 1000000000000)
-            && isOptionalBoundedNumber(data.mixedSplit, 'offline', 0, 1000000000000)
-            && isOptionalBoundedNumber(data.mixedSplit, 'cashAmount', 0, 1000000000000)
-            && isOptionalBoundedNumber(data.mixedSplit, 'digitalAmount', 0, 1000000000000)
-            && isOptionalString(data.mixedSplit, 'cashAccountId', 128)
-            && isOptionalString(data.mixedSplit, 'digitalAccountId', 128)
-            && isOptionalString(data.mixedSplit, 'digitalPaymentAppId', 128)
-            && isOptionalString(data.mixedSplit, 'digitalAppUsed', 100)
-            && isOptionalString(data.mixedSplit, 'digitalPaymentMode', 64));
+      let m = data.get('mixedSplit', null);
+      return m == null
+        || (m is map
+            && m.keys().size() <= 16
+            && isOptionalBoundedNumber(m, 'online', 0, 1000000000000)
+            && isOptionalBoundedNumber(m, 'offline', 0, 1000000000000)
+            && isOptionalBoundedNumber(m, 'cashAmount', 0, 1000000000000)
+            && isOptionalBoundedNumber(m, 'digitalAmount', 0, 1000000000000)
+            && isOptionalString(m, 'cashAccountId', 128)
+            && isOptionalString(m, 'digitalAccountId', 128)
+            && isOptionalString(m, 'digitalPaymentAppId', 128)
+            && isOptionalString(m, 'digitalAppUsed', 100)
+            && isOptionalString(m, 'digitalPaymentMode', 64));
     }
 
     function isOptionalBalanceImpact(data) {
-      return !('balanceImpact' in data)
-        || data.balanceImpact == null
-        || (data.balanceImpact is string
-            && data.balanceImpact.size() <= 32
-            && data.balanceImpact in ['affect_balance', 'record_only']);
+      let v = data.get('balanceImpact', null);
+      return v == null || (v is string && v in ['affect_balance', 'record_only']);
     }
 
     // ===============================================================
@@ -260,26 +258,16 @@ service cloud.firestore {
         && data.amount is number
         && data.amount > 0
         && data.amount <= 1000000000000
-        && (data.type == 'Debit' || data.type == 'Credit')
+        && data.type in ['Debit', 'Credit']
         && isBoundedString(data.description, 1, 500)
         && isBoundedString(data.category, 0, 100)
-        // Legacy optional fields
-        && isOptionalString(data, 'id', 128)
-        && isOptionalString(data, 'transactionNumber', 64)
-        && isOptionalString(data, 'subCategory', 120)
         && isOptionalDateValue(data, 'date')
         && isOptionalAuditTime(data, 'createdAt')
         && isOptionalAuditTime(data, 'updatedAt')
-        && isOptionalBool(data, 'includeTime')
-        && isOptionalString(data, 'paymentMode', 64)
-        && isOptionalString(data, 'appUsed', 100)
-        && isOptionalString(data, 'transactionNature', 64)
-        && isOptionalString(data, 'forWhom', 64)
-        && isOptionalString(data, 'settledTransactionId', 128)
-        && isOptionalBoundedNumber(data, 'settledOweIndex', 0, 10000)
+        && isOptionalBalanceImpact(data)
         && isValidMixedSplit(data)
         && isValidSplit(data)
-        // Extended ledger optional fields
+        && isOptionalString(data, 'id', 128)
         && isOptionalString(data, 'txKind', 64)
         && isOptionalString(data, 'accountId', 128)
         && isOptionalString(data, 'fromAccountId', 128)
@@ -287,32 +275,24 @@ service cloud.firestore {
         && isOptionalString(data, 'creditCardId', 128)
         && isOptionalString(data, 'giftCardId', 128)
         && isOptionalString(data, 'paymentAppId', 128)
-        && isOptionalString(data, 'paymentInstrument', 64)
-        && isOptionalString(data, 'billingCycle', 64)
-        && isOptionalDateValue(data, 'dueDate')
-        && isOptionalString(data, 'merchant', 200)
-        && isOptionalString(data, 'bnplProvider', 120)
-        && isOptionalBool(data, 'bnplSettled')
+        && isOptionalString(data, 'paymentMode', 64)
+        && isOptionalString(data, 'transactionNature', 64)
         && isOptionalString(data, 'investmentId', 128)
-        && isOptionalString(data, 'billId', 128)
-        && isOptionalString(data, 'reminderId', 128)
+        && isOptionalString(data, 'linkedInvestmentId', 128)
+        && isOptionalString(data, 'investmentSubCategory', 80)
+        && isOptionalString(data, 'investmentAction', 48)
+        && isOptionalString(data, 'investmentPlatform', 100)
+        && isOptionalString(data, 'investmentGoalId', 128)
+        && isOptionalString(data, 'investmentTradeId', 128)
+        && isOptionalString(data, 'newInvestmentName', 150)
         && isOptionalString(data, 'notes', 1000)
-        // Balance impact & investment ledger optional fields
-        && isOptionalBalanceImpact(data)
         && isOptionalBool(data, 'isHistorical')
         && isOptionalBool(data, 'affectBalance')
         && isOptionalBool(data, 'affectHolding')
-        && isOptionalString(data, 'investmentSubCategory', 80)
-        && isOptionalString(data, 'investmentAction', 48)
-        && isOptionalString(data, 'linkedInvestmentId', 128)
-        && isOptionalString(data, 'investmentPlatform', 100)
+        && isOptionalBool(data, 'createNewInvestment')
         && isOptionalBoundedNumber(data, 'investmentQty', 0, 1000000000000)
         && isOptionalBoundedNumber(data, 'investmentPrice', 0, 1000000000000)
-        && isOptionalBoundedNumber(data, 'investmentFees', 0, 1000000000000)
-        && isOptionalString(data, 'investmentGoalId', 128)
-        && isOptionalString(data, 'investmentTradeId', 128)
-        && isOptionalBool(data, 'createNewInvestment')
-        && isOptionalString(data, 'newInvestmentName', 150);
+        && isOptionalBoundedNumber(data, 'investmentFees', 0, 1000000000000);
     }
 
     function isValidPreferences(data) {
@@ -321,7 +301,9 @@ service cloud.firestore {
         && isOptionalMap(data, 'categoryBudgets', 100)
         && isOptionalString(data, 'currency', 16)
         && isOptionalString(data, 'theme', 32)
-        && isOptionalString(data, 'defaultPaymentMode', 64);
+        && isOptionalString(data, 'defaultPaymentMode', 64)
+        && isOptionalAuditTime(data, 'createdAt')
+        && isOptionalAuditTime(data, 'updatedAt');
     }
 
     function isValidAccount(data) {
@@ -371,8 +353,7 @@ service cloud.firestore {
         && isOptionalString(data, 'notes', 1000)
         && isOptionalBoundedNumber(data, 'openingOutstanding', 0, 1000000000000)
         && isOptionalBoundedNumber(data, 'billingCycleDay', 0, 31)
-        && (isOptionalBoundedNumber(data, 'statementDate', 0, 31)
-            || isOptionalDateValue(data, 'statementDate'))
+        && isOptionalDayOrDate(data, 'statementDate')
         && isOptionalBoundedNumber(data, 'dueDateDay', 0, 31)
         && isOptionalBoundedNumber(data, 'minDuePercent', 0, 100)
         && isOptionalBoundedNumber(data, 'annualFee', 0, 100000000)
@@ -453,10 +434,22 @@ service cloud.firestore {
         && isOptionalString(data, 'symbol', 64)
         && isOptionalString(data, 'exchange', 64)
         && isOptionalString(data, 'priceSource', 64)
+        && isOptionalString(data, 'accountId', 128)
+        && isOptionalString(data, 'subCategory', 80)
+        && isOptionalString(data, 'platform', 120)
+        && isOptionalString(data, 'platformId', 128)
+        && isOptionalString(data, 'status', 32)
+        && isOptionalString(data, 'investmentType', 32)
+        && isOptionalString(data, 'goalId', 128)
+        && isOptionalString(data, 'sourceTransactionId', 128)
+        && isOptionalString(data, 'notes', 1000)
+        && isOptionalBool(data, 'archived')
         && isOptionalDateValue(data, 'investmentDate')
         && isOptionalDateValue(data, 'maturityDate')
-        && isOptionalString(data, 'accountId', 128)
-        && isOptionalString(data, 'notes', 1000)
+        && isOptionalDateValue(data, 'nextSipDate')
+        && isOptionalDateValue(data, 'startDate')
+        && isOptionalDateValue(data, 'lastValuationDate')
+        && isOptionalDayOrString(data, 'sipDate', 32)
         && isOptionalBoundedNumber(data, 'quantity', 0, 1000000000000)
         && isOptionalBoundedNumber(data, 'avgPurchasePrice', 0, 1000000000000)
         && isOptionalBoundedNumber(data, 'purchasePrice', 0, 1000000000000)
@@ -464,35 +457,14 @@ service cloud.firestore {
         && isOptionalBoundedNumber(data, 'currentPrice', 0, 1000000000000)
         && isOptionalBoundedNumber(data, 'interestRate', 0, 1000)
         && isOptionalBoundedNumber(data, 'realizedPnL', -1000000000000, 1000000000000)
-        // Extended investment metadata & history optional fields
-        && isOptionalString(data, 'subCategory', 80)
-        && isOptionalString(data, 'platform', 120)
-        && isOptionalString(data, 'platformId', 128)
-        && isOptionalString(data, 'status', 32)
-        && isOptionalBool(data, 'archived')
-        && isOptionalString(data, 'investmentType', 32)
-        && isOptionalString(data, 'fundCategory', 100)
         && isOptionalBoundedNumber(data, 'sipAmount', 0, 1000000000000)
-        && isOptionalString(data, 'sipFrequency', 32)
-        && (isOptionalBoundedNumber(data, 'sipDate', 0, 31)
-            || isOptionalString(data, 'sipDate', 32))
-        && isOptionalDateValue(data, 'nextSipDate')
-        && isOptionalBoundedNumber(data, 'units', 0, 1000000000000)
         && isOptionalBoundedNumber(data, 'purchaseNav', 0, 1000000000000)
         && isOptionalBoundedNumber(data, 'currentNav', 0, 1000000000000)
-        && isOptionalString(data, 'institution', 150)
         && isOptionalBoundedNumber(data, 'principalAmount', 0, 1000000000000)
-        && isOptionalDateValue(data, 'startDate')
-        && isOptionalString(data, 'compoundingFrequency', 32)
         && isOptionalBoundedNumber(data, 'estimatedMaturityValue', 0, 1000000000000)
         && isOptionalBoundedNumber(data, 'interestReceived', 0, 1000000000000)
         && isOptionalBoundedNumber(data, 'dividendReceived', 0, 1000000000000)
         && isOptionalBoundedNumber(data, 'feesTotal', 0, 1000000000000)
-        && isOptionalString(data, 'maturityStatus', 32)
-        && isOptionalString(data, 'unitLabel', 40)
-        && isOptionalDateValue(data, 'lastValuationDate')
-        && isOptionalString(data, 'sourceTransactionId', 128)
-        && isOptionalString(data, 'goalId', 128)
         && isOptionalBoundedNumber(data, 'brokerage', 0, 1000000000000)
         && isOptionalBoundedNumber(data, 'monthlyDeposit', 0, 1000000000000)
         && isOptionalBoundedNumber(data, 'tenureMonths', 0, 1200)
@@ -567,11 +539,11 @@ service cloud.firestore {
     // User-Scoped Collections (Owner-Only Isolation)
     // ===============================================================
 
-    // Transactions (legacy + extended fields)
+    // Transactions (streamlined core + extended ledger)
     match /users/{userId}/transactions/{transactionId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && uidUnchanged() && isValidTransaction(request.resource.data);
-      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidTransaction(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && isValidTransaction(request.resource.data);
       allow delete: if isOwner(userId);
     }
 
@@ -587,7 +559,7 @@ service cloud.firestore {
     match /users/{userId}/accounts/{accountId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && uidUnchanged() && isValidAccount(request.resource.data);
-      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidAccount(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && isValidAccount(request.resource.data);
       allow delete: if isOwner(userId);
     }
 
@@ -595,7 +567,7 @@ service cloud.firestore {
     match /users/{userId}/paymentApps/{appId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && uidUnchanged() && isValidPaymentApp(request.resource.data);
-      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidPaymentApp(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && isValidPaymentApp(request.resource.data);
       allow delete: if isOwner(userId);
     }
 
@@ -603,7 +575,7 @@ service cloud.firestore {
     match /users/{userId}/creditCards/{cardId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && uidUnchanged() && isValidCreditCard(request.resource.data);
-      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidCreditCard(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && isValidCreditCard(request.resource.data);
       allow delete: if isOwner(userId);
     }
 
@@ -611,7 +583,7 @@ service cloud.firestore {
     match /users/{userId}/bills/{billId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && uidUnchanged() && isValidBill(request.resource.data);
-      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidBill(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && isValidBill(request.resource.data);
       allow delete: if isOwner(userId);
     }
 
@@ -619,7 +591,7 @@ service cloud.firestore {
     match /users/{userId}/reminders/{reminderId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && uidUnchanged() && isValidReminder(request.resource.data);
-      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidReminder(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && isValidReminder(request.resource.data);
       allow delete: if isOwner(userId);
     }
 
@@ -627,7 +599,7 @@ service cloud.firestore {
     match /users/{userId}/giftCards/{giftCardId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && uidUnchanged() && isValidGiftCard(request.resource.data);
-      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidGiftCard(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && isValidGiftCard(request.resource.data);
       allow delete: if isOwner(userId);
     }
 
@@ -635,7 +607,7 @@ service cloud.firestore {
     match /users/{userId}/investments/{investmentId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && uidUnchanged() && isValidInvestment(request.resource.data);
-      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidInvestment(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && isValidInvestment(request.resource.data);
       allow delete: if isOwner(userId);
     }
 
@@ -643,7 +615,7 @@ service cloud.firestore {
     match /users/{userId}/investmentGoals/{goalId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && uidUnchanged() && isValidInvestmentGoal(request.resource.data);
-      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidInvestmentGoal(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && isValidInvestmentGoal(request.resource.data);
       allow delete: if isOwner(userId);
     }
 
@@ -651,7 +623,7 @@ service cloud.firestore {
     match /users/{userId}/investmentPlatforms/{platformId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && uidUnchanged() && isValidInvestmentPlatform(request.resource.data);
-      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidInvestmentPlatform(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && isValidInvestmentPlatform(request.resource.data);
       allow delete: if isOwner(userId);
     }
 
@@ -659,7 +631,7 @@ service cloud.firestore {
     match /users/{userId}/statements/{statementId} {
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) && uidUnchanged() && isValidStatement(request.resource.data);
-      allow update: if isOwner(userId) && uidNotModified() && createdAtNotModified() && isValidStatement(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() && isValidStatement(request.resource.data);
       allow delete: if isOwner(userId);
     }
 
